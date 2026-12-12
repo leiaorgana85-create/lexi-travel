@@ -82,10 +82,12 @@ click('.tab[data-view="countryView"]');await wait(150);
 assert(win.document.querySelector('#countryList').textContent.includes('Example'));
 const year=new Date().getUTCFullYear(), futureYear=year+1;
 const fixture=win.fixtureData();
+fixture.countries.push({Country:'Excluded',Code:'XX',Enabled:false});
 fixture.locations=[
  {Country:'Example','Start Date':year+'-12-29','End Date':futureYear+'-01-02'},
  {Country:'Example','Start Date':year+'-12-30','End Date':year+'-12-31'},
  {Country:'Other','Start Date':futureYear+'-02-01','End Date':futureYear+'-02-01'},
+ {Country:'Excluded','Start Date':futureYear+'-02-01','End Date':futureYear+'-02-02'},
  {Country:'Far Future','Start Date':(year+2)+'-01-01','End Date':(year+2)+'-01-01'}
 ];
 fixture.dayOverrides=[
@@ -103,6 +105,7 @@ const second=grouped.slice(split+1).map(el=>el.textContent).join(' ');
 assert(first.includes('2/160')&&first.includes('Dec 29 · 1 day')&&first.includes('Dec 31 · 1 day'),'Current-year dates deduplicate and respect exclusion');
 assert(second.includes('3/160')&&second.includes('Jan 1–Jan 3 · 3 days'),'Next-year dates include standalone override and clip at year end');
 assert(second.includes('Other')&&second.includes('1 day · no limit set'),'Unconfigured country with stay appears without invented limit');
+assert(!second.includes('Excluded'),'Explicitly disabled country must be excluded despite recorded stay');
 assert(!second.includes('Far Future'),'Only current and next year are displayed');
 
 assert(calls.some(c=>c.action==='planlist'&&c.month===null),'Unfiltered Plan request must load prior months');

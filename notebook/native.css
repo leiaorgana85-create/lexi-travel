@@ -3,8 +3,8 @@
 @media(max-width:430px){#notesView #refreshBtn{width:26px;height:26px}#notesView #refreshBtn svg{width:14px;height:14px}}#notesView .notebook-surface{ padding-top: max(8px,env(safe-area-inset-top)); }#notesView:has(#linkedNoteView:not([hidden])) .notebook-surface{ padding-bottom:14px; }#notesView #linkedNoteBody{ font-size:13px; }#notesView #linkedNoteBody p{ white-space:pre-wrap; }#notesView #linkedNoteBody h3{ font-size:13px; color:var(--muted); margin:12px 0 6px; }#notesView .linked-labs-table{ width:100%; border-collapse:collapse; table-layout:auto; font-size:12px; font-variant-numeric:tabular-nums; }#notesView .linked-labs-table th,#notesView .linked-labs-table td{ padding:6px 3px; border-bottom:1px solid var(--line); text-align:left; overflow-wrap:anywhere; }#notesView .linked-labs-table th{ color:var(--muted); font-weight:600; }
 
 #notesView {min-height:0;width:100%;}
-#notesView .notebook-surface {width:100%;min-height:100%;padding:8px 12px 84px;}
-#notesView .notebook-surface main{min-width:0;}
+#notesView .notebook-surface {width:min(760px,100%);min-height:100%;padding:max(8px,env(safe-area-inset-top)) 12px 84px;}
+#notesView .notebook-content{min-width:0;}
 #notesView [hidden]{display:none!important;}
 #notesView .notebook-topbar{position:sticky;top:0;padding-top:8px;}
 #notesView .fab{bottom:calc(70px + env(safe-area-inset-bottom));}

@@ -12,8 +12,6 @@ function doGet(e) {
     });
   }
 
-  if (/^notes(?:list|get|search|ping)$/.test(action)) return json_(travelNotebookDispatch_(action,p,'GET'));
-
   if (action === 'ping') {
     return json_({
       ok: true,
@@ -32,9 +30,7 @@ function doGet(e) {
       ok: true,
       locations: readTable_('LOCATIONS'),
       events: readTable_('EVENTS'),
-      // Editable notebook records must never be exposed through the generic data route.
-      // The installed projection implementation must be retained during the live patch.
-      notes: [],
+      notes: includeNotes ? readTable_('NOTES') : [],
       countries: readTable_('COUNTRIES'),
       dayOverrides: readTable_('DAY_OVERRIDES'),
       timestamp: new Date().toISOString()

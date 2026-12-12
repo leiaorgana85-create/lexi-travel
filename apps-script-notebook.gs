@@ -7,6 +7,8 @@ function travelNotebookDispatch_(action,p,method) {
   const key=PropertiesService.getScriptProperties().getProperty('LEXI_API_KEY');
   if(!key||String(p.key||'')!==key)return {ok:false,error:'Unauthorized'};
   try{
+    travelNotebook_notesSheet_();
+    if(p.id==='thyroid-labs'||p.id==='linked-thyroid-labs')return {ok:false,error:'Read-only projection'};
     if(method==='GET'){
       if(action==='noteslist'){const state=travelNotebook_listState_();return {ok:true,notes:state.notes,deletedIds:state.deletedIds,pinConfigured:travelNotebook_pinConfigured_()};}
       if(action==='notesping'){travelNotebook_notesSheet_();return {ok:true,pinConfigured:travelNotebook_pinConfigured_()};}
@@ -128,16 +130,18 @@ function travelNotebook_searchNotes_(q,pin) {
 }
 function travelNotebook_setPin_(pin,currentPin) {
   const value=String(pin||''); if(value.length<4) return {ok:false,error:'PIN must be at least 4 characters'};
-  if(travelNotebook_pinConfigured_()) travelNotebook_requirePin_(currentPin);
-  PropertiesService.getScriptProperties().setProperty('LEXI_TRAVEL_NOTEBOOK_PIN_HASH',travelNotebook_hash_(value));
-  return {ok:true,pinConfigured:true};
+  return travelNotebook_withWriteLock_(()=>{
+    if(travelNotebook_pinConfigured_()) travelNotebook_requirePin_(currentPin);
+    PropertiesService.getScriptProperties().setProperty('LEXI_TRAVEL_NOTEBOOK_PIN_HASH',travelNotebook_hash_(value));
+    return {ok:true,pinConfigured:true};
+  });
 }
 function travelNotebook_upsertNote_(p) {
   return travelNotebook_withWriteLock_(()=>{
     const id=String(p.id||'').trim(); if(!id) return {ok:false,error:'Missing note ID'};
     const s=travelNotebook_notesSheet_(), row=travelNotebook_findRow_(id), now=new Date();
     if(!row&&travelNotebook_wasSeenId_(id)) return {ok:false,error:'Note was permanently deleted'};
-    if(!row&&!/^note-[a-z0-9]+-[a-z0-9]+$/i.test(id)) return {ok:false,error:'Invalid new note ID'};
+    if(!row&&!/^travel-note-[a-z0-9]+-[a-z0-9]+$/i.test(id)) return {ok:false,error:'Legacy note not in migrated source; saved draft requires review'};
     const existing=row?s.getRange(row,1,1,TRAVEL_NOTEBOOK_HEADERS.length).getValues()[0]:null;
     if(existing&&travelNotebook_bool_(existing[7])) return {ok:false,error:'Note is deleted'};
     if(existing&&travelNotebook_bool_(existing[6])) travelNotebook_requirePin_(p.pin);

@@ -1,0 +1,56 @@
+name: Travel clasp baseline
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/clasp-baseline.yml'
+      - 'scripts/read-apps-script.cjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+  checks: read
+jobs:
+  baseline-safety:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: node scripts/read-apps-script.cjs --self-test
+  inspect:
+    needs: baseline-safety
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: travel-apps-script-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Require exact protected main and regression success
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 60); do
+            if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]; then exit 1; fi
+            checks=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" --jq '.check_runs[] | [.name,.conclusion] | @tsv')
+            if printf '%s\n' "$checks" | grep -qx $'list-loading\tsuccess'; then exit 0; fi
+            sleep 10
+          done
+          exit 1
+      - run: npm install --global --ignore-scripts --no-audit --no-fund @google/clasp@3.4.1
+      - name: Read installed and deployed source (hashes only)
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+          SCRIPT_ID: ${{ secrets.TRAVEL_SCRIPT_ID }}
+          DEPLOYMENT_ID: ${{ secrets.TRAVEL_DEPLOYMENT_ID }}
+        run: node scripts/read-apps-script.cjs

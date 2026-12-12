@@ -21,7 +21,7 @@
   const isTrue=v=>v===true||String(v||'').toLowerCase()==='true';
   const cleanTitle=v=>String(v||'').trim()==='Untitled Note'?'':String(v||'');
   const isBlankNote=(title,body)=>!cleanTitle(title).trim()&&!String(body||'').trim();
-  const noteId=()=>`note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,9)}`;
+  const noteId=()=>`travel-note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,9)}`;
   const sessionPin=()=>sessionStorage.getItem(PIN_SESSION)||'';
 
   const ICONS={

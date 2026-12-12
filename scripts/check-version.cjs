@@ -14,6 +14,7 @@ const files=[[release.html,release.url],[release.worker,new URL('sw.js',release.
 if(release.repository.endsWith('/lexi-travel')){
   for(const match of html.matchAll(/(?:src|href)="(notebook\/[^"?]+\.(?:js|css)|notebook-host\.(?:js|css))\?[^"]+"/g)){const path=match[1];files.push([path,new URL(path,release.url).href]);}
 }
+if(release.repository.endsWith('/lexi-travel')&&fs.existsSync('notes-app/index.html'))for(const path of ['notes-app/index.html','notes-app/sw.js'])files.push([path,new URL(path,release.url).href]);
 if(release.repository.endsWith('/lexi-spend'))files.push(['v2/app.js',new URL('app.js',release.url).href]);
 if(process.argv.includes('--live'))(async()=>{
  for(const [file,url]of files){

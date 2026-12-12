@@ -253,7 +253,7 @@
 
   document.addEventListener('click', event => {
     const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest('.tab[data-view="notesView"]') && !document.getElementById?.('lexiNotebook')) notesRequested = true;
+    if (target?.closest('.tab[data-view="notesView"]') && !document.getElementById?.('notesList')) notesRequested = true;
   }, true);
 
   window.lexiTravelRequestNotesNextLoad = () => {
@@ -267,7 +267,7 @@
     const params = requestParams(input, init);
     const action = String(params.get('action') || (method === 'GET' ? 'data' : '')).trim();
     const id = String(params.get('id') || '').trim();
-    const wantsNotes = notesRequested && method === 'GET' && action.toLowerCase() === 'data';
+    const wantsNotes = (notesRequested || params.get('includeNotes') === '1') && method === 'GET' && action.toLowerCase() === 'data';
 
     const run = async () => {
       if (method === 'POST' && DELETE_ACTIONS.has(action.toLowerCase()) && id) {

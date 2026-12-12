@@ -177,7 +177,7 @@
         const editing = Boolean(
           active?.matches?.('input, textarea, select, [contenteditable="true"]') ||
           document.querySelector('.calendar-event-editor, #planAddRow:not([hidden]), .lexi-plain-editor, [contenteditable="true"]') ||
-          (document.getElementById("lexiNotebook")?.contentDocument?.getElementById("editMode")?.hidden === false)
+          (document.getElementById("notesView")?.classList.contains("active") && document.getElementById("editMode")?.hidden === false)
         );
         if (!editing) {
           window.location.reload();

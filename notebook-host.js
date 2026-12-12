@@ -1,15 +1,12 @@
 (() => {
-  const frame=document.getElementById('lexiNotebook'), view=document.getElementById('notesView');
-  if(!frame||!view)return;
-  let wasActive=false;
-  function sync() {
+  const view=document.getElementById('notesView');
+  if(!view)return;
+  let previous=false;
+  function sync(){
     const active=view.classList.contains('active');
     document.body.classList.toggle('lexi-notebook-active',active);
-    if(active&&!frame.getAttribute('src'))frame.setAttribute('src','notebook/index.html');
-    else if(active&&!wasActive)frame.contentWindow?.postMessage({type:'lexi-notebook-resume'},location.origin);
-    wasActive=active;
+    if(active!==previous){previous=active;view.dispatchEvent(new CustomEvent('lexi-notebook-visibility',{detail:{active}}))}
   }
-  document.querySelectorAll('.tab').forEach(tab=>tab.addEventListener('click',sync));
   new MutationObserver(sync).observe(view,{attributes:true,attributeFilter:['class']});
   sync();
 })();

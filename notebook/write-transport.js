@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const API_URL = 'https://script.google.com/macros/s/AKfycbwsZrm-TgtziRbM7AkJ538pmozw4CNsZA_tGApk6Osz-Sa9IXqvAl_SRbeMvdC-LUWK/exec';
+  const API_URL = 'https://script.google.com/macros/s/AKfycbxeJRgEegJlc7kmtstRJtF0X-b4-0QBk-9dqBpCooDOs4NfPomi4_Kptb0CDSIAqqDw/exec';
   const nativeFetch = window.fetch.bind(window);
   const writeQueues = new Map();
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -25,7 +25,7 @@
   async function getJson(params) {
     const url = new URL(API_URL);
     Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== null && value !== '') url.searchParams.set(key, String(value));
+      if (value !== undefined && value !== null && value !== '') url.searchParams.set(key, key==='action'?'notes'+String(value):String(value));
     });
     url.searchParams.set('_', String(Date.now()));
     const response = await nativeFetch(url, { cache: 'no-store', redirect: 'follow' });
@@ -37,7 +37,7 @@
 
   async function verifyWrite(params, attempts = 3) {
     const key = params.get('key') || '';
-    const action = String(params.get('action') || '').toLowerCase();
+    const action = String(params.get('action') || '').toLowerCase().replace(/^notes/,'');
     const id = params.get('id') || '';
 
     for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -74,12 +74,12 @@
 
   function queueKey(params) {
     const id = params.get('id') || '';
-    const action = String(params.get('action') || '').toLowerCase();
+    const action = String(params.get('action') || '').toLowerCase().replace(/^notes/,'');
     return id ? `note:${id}` : `action:${action || 'post'}`;
   }
 
   async function performPost(input, init, params) {
-    const action = String(params.get('action') || '').toLowerCase();
+    const action = String(params.get('action') || '').toLowerCase().replace(/^notes/,'');
     let firstError = null;
     try {
       const response = await nativeFetch(input, init);
@@ -127,12 +127,13 @@
     }
   }
 
-  window.fetch = function patchedFetch(input, init = {}) {
+  window.lexiNotebookWriteFetch = function patchedFetch(input, init = {}) {
     const url = typeof input === 'string' ? input : input && input.url;
     const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
     if (url !== API_URL || method !== 'POST') return nativeFetch(input, init);
 
     const params = bodyParams(init);
+    if(!/^notes(?:upsert|pin|lock|delete|setpin)$/.test(String(params.get('action')||'')))return nativeFetch(input,init);
     const key = queueKey(params);
     const previous = writeQueues.get(key) || Promise.resolve();
     const task = previous.catch(() => {}).then(() => performPost(input, init, params));

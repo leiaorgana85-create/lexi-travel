@@ -16,7 +16,7 @@ let notes=[{ID:'fixture-note',Title:'Reference note',Category:'Checklist',Body:J
 win.localStorage.setItem('lexiTravelApiKey','fixture');
 win.fetch=async(input,init={})=>{const url=new URL(String(input));if(url.origin==='https://fixture.test')return new win.Response(fs.readFileSync(htmlRoot+'index.html','utf8'));
  const p=(init.method||'GET')==='POST'?new URLSearchParams(String(init.body)):url.searchParams;const a=(p.get('action')||'data').toLowerCase();calls.push({action:a,month:p.get('month'),includeNotes:p.get('includeNotes')});let data={ok:true};
- if(a==='data')data={ok:true,events:structuredClone(events),locations:[],countries:[{Country:'Example',Code:'EX','Calendar Year Limit':160,Enabled:true}],dayOverrides:[],notes:p.get('includeNotes')==='0'?[]:structuredClone(notes)};
+ if(a==='noteslist')data={ok:true,notes:[],deletedIds:[],pinConfigured:false};else if(a==='data')data={ok:true,events:structuredClone(events),locations:[],countries:[{Country:'Example',Code:'EX','Calendar Year Limit':160,Enabled:true}],dayOverrides:[],notes:p.get('includeNotes')==='0'?[]:structuredClone(notes)};
  else if(a.endsWith('capabilities'))data={ok:true,eventWrite:true,planWrite:true,noteWrite:true,noteOrder:true};
  else if(a==='planlist')data={ok:true,items:plan.filter(x=>!p.get('month')||x.Month===p.get('month'))};
  else if(a==='shoppinglist')data={ok:true,items:[{product:'Item',store:'Store',bought:false}]};
@@ -35,7 +35,7 @@ try{win.eval(scripts.map(file=>fs.readFileSync(root+file,'utf8')).join('\n;\n')+
 win.document.dispatchEvent(new win.Event('DOMContentLoaded'));win.dispatchEvent(new win.Event('pageshow'));
 const wait=ms=>new Promise(r=>setTimeout(r,ms));const click=s=>{const e=win.document.querySelector(s);assert(e,s);if(e.matches('.tab')){win.document.elementFromPoint=()=>e;e.dispatchEvent(new win.PointerEvent('pointerdown',{bubbles:true,isPrimary:true,pointerId:1,clientX:1,clientY:1}));e.dispatchEvent(new win.PointerEvent('pointerup',{bubbles:true,isPrimary:true,pointerId:1,clientX:1,clientY:1}));}e.click()};
 await wait(600);assert.equal(errors.length,0,errors.join('\n'));assert.equal(win.document.querySelectorAll('.day-cell').length>=28,true);
-click('.tab[data-view="notesView"]');await wait(100);assert.equal(win.document.querySelector('#lexiNotebook').getAttribute('src'),'notebook/index.html');assert(win.document.body.classList.contains('lexi-notebook-active'));assert.equal(win.document.querySelector('#notesList'),null);assert.equal(win.document.querySelector('.tab[data-view="shoppingView"]'),null);assert.equal(win.document.querySelectorAll('.tab').length,4);
+click('.tab[data-view="notesView"]');await wait(100);assert.equal(win.document.querySelector('#lexiNotebook'),null);assert(win.document.body.classList.contains('lexi-notebook-active'));assert(win.document.querySelector('#notesList'));assert.equal(win.document.querySelector('.tab[data-view="shoppingView"]'),null);assert.equal(win.document.querySelectorAll('.tab').length,4);
 click('.tab[data-view="calendarView"]');await wait(100);
 assert(![...win.document.querySelectorAll('.day-cell')].some(cell=>cell.textContent.includes('Legacy Calendar To Do')),'Legacy To Do events must not appear in calendar');
 click('.day-cell[aria-label="'+m+'-24"]');await wait(50);
@@ -111,4 +111,4 @@ assert.equal(plan.find(item=>item.ID==='overdue-dental')?.Completed,true,'Comple
 assert.equal(plan.find(item=>item.ID==='overdue-dental')?.Month,pm,'Completion keeps original month');
 assert(![...win.document.querySelectorAll('#planChecklist .plan-check-row')].some(row=>row.textContent.includes('Dental Cleaning')),'Completed carried task disappears');
 assert.equal(errors.length,0,errors.join('\n'));
-console.log(JSON.stringify({fullDomSmoke:'passed',tabs:4,embeddedNotebook:true,calendarMonthFetch:'passed',scriptCount:scripts.length,errors,calls:calls.length}));await win.happyDOM.close();
+console.log(JSON.stringify({fullDomSmoke:'passed',tabs:4,nativeNotebook:true,calendarMonthFetch:'passed',scriptCount:scripts.length,errors,calls:calls.length}));await win.happyDOM.close();

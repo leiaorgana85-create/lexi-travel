@@ -1,12 +1,12 @@
 (() => {
   'use strict';
 
-  const API_URL = 'https://script.google.com/macros/s/AKfycbwsZrm-TgtziRbM7AkJ538pmozw4CNsZA_tGApk6Osz-Sa9IXqvAl_SRbeMvdC-LUWK/exec';
+  const API_URL = 'https://script.google.com/macros/s/AKfycbxeJRgEegJlc7kmtstRJtF0X-b4-0QBk-9dqBpCooDOs4NfPomi4_Kptb0CDSIAqqDw/exec';
   const PENDING_STORAGE = 'lexiNotesPendingUpsertsV1';
   const DELETED_STORAGE = 'lexiNotesDeletedIdsV1';
   const KNOWN_SERVER_STORAGE = 'lexiNotesKnownServerIdsV1';
   const TOMBSTONE_TTL_MS = 24 * 60 * 60 * 1000;
-  const downstreamFetch = window.fetch.bind(window);
+  const downstreamFetch = window.lexiNotebookWriteFetch;
 
   function readJsonStorage(key, fallback) {
     try { return JSON.parse(localStorage.getItem(key) || '') || fallback; }
@@ -108,7 +108,7 @@
   }
 
   async function filteredRead(input, init, url) {
-    const action = String(url.searchParams.get('action') || 'list').toLowerCase();
+    const action = String(url.searchParams.get('action') || '').toLowerCase().replace(/^notes/,'');
     const id = url.searchParams.get('id') || '';
     if (action === 'get' && isDeleted(id)) return jsonResponse({ ok: false, error: 'Note not found' });
 
@@ -134,7 +134,7 @@
   }
 
   async function guardedPost(input, init, params) {
-    const action = String(params.get('action') || '').toLowerCase();
+    const action = String(params.get('action') || '').toLowerCase().replace(/^notes/,'');
     const id = params.get('id') || '';
 
     if (action === 'upsert' && id && isDeleted(id)) {
@@ -174,7 +174,7 @@
 
   window.lexiNotesIsDeleted = isDeleted;
 
-  window.fetch = function guardedFetch(input, init = {}) {
+  window.lexiNotebookFetch = function guardedFetch(input, init = {}) {
     const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.href : input && input.url;
     const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
     if (!rawUrl) return downstreamFetch(input, init);

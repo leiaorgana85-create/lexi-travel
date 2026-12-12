@@ -15,6 +15,8 @@
     return x<=row.getBoundingClientRect().left+52?button:null;
   }
   let gesture=null,blockClickUntil=0;
+  // A new physical pointer press is never the compatibility click from a prior swipe.
+  document.addEventListener('pointerdown',()=>{blockClickUntil=0;},{capture:true,passive:true});
   // Claim an unmistakably horizontal rightward drag early, but never permanently
   // classify a gesture as vertical from its first few pixels of finger jitter.
   function classify(dx,dy,state){

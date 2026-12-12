@@ -1,9 +1,0 @@
-/* The outer Travel shell owns bottom navigation and safe-area spacing. */
-.app-shell { padding-top: max(8px,env(safe-area-inset-top)); }
-body:has(#linkedNoteView:not([hidden])) .app-shell { padding-bottom:14px; }
-#linkedNoteBody { font-size:13px; }
-#linkedNoteBody p { white-space:pre-wrap; }
-#linkedNoteBody h3 { font-size:13px; color:var(--muted); margin:12px 0 6px; }
-.linked-labs-table { width:100%; border-collapse:collapse; table-layout:auto; font-size:12px; font-variant-numeric:tabular-nums; }
-.linked-labs-table th,.linked-labs-table td { padding:6px 3px; border-bottom:1px solid var(--line); text-align:left; overflow-wrap:anywhere; }
-.linked-labs-table th { color:var(--muted); font-weight:600; }

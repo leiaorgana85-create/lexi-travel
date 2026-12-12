@@ -20,24 +20,11 @@ function doPost(e) {
       .trim()
       .toLowerCase();
 
-    if (action === 'notecapabilities') {
-      return json_({ ok: true, noteWrite: true, noteOrder: true, version: 3 });
+    if (/^notes(?:setpin|upsert|pin|lock|delete)$/.test(action)) {
+      return json_(travelNotebookDispatch_(action,e.parameter||{},'POST'));
     }
-
-    if (action === 'noteupsert') {
-      return json_(noteUpsert_(e.parameter || {}));
-    }
-
-    if (action === 'notepin') {
-      return json_(notePin_(e.parameter || {}));
-    }
-
-    if (action === 'noteorder') {
-      return json_(noteOrder_(e.parameter || {}));
-    }
-
-    if (action === 'notedelete') {
-      return json_(noteDelete_(e.parameter || {}));
+    if (/^note(?:capabilities|upsert|pin|order|delete)$/.test(action)) {
+      return json_({ok:false,error:'Legacy note editor retired'});
     }
 
     if (action === 'eventcapabilities') {
@@ -613,6 +600,6 @@ function onEdit(e) {
   }
 
   if (sheetName === 'NOTES') {
-    handleNotesOnEdit_(e);
+    // Legacy note schema hook retired; native notebook is app-managed.
   }
 }

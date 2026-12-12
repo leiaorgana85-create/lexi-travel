@@ -31,7 +31,7 @@ win.fetch=async(input,init={})=>{const url=new URL(String(input));if(url.origin=
  return new win.Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
 };
 let html=fs.readFileSync(htmlRoot+'index.html','utf8');const scripts=[...html.matchAll(/<script src="([^"?]+)[^"]*"><\/script>/g)].map(m=>m[1]);win.document.write(html.replace(/<script[^>]*>[\s\S]*?<\/script>/g,''));
-try{win.eval(scripts.map(file=>fs.readFileSync(root+file,'utf8')).join('\n;\n')+'\n;window.fixtureData=()=>appData;');}catch(e){errors.push(e.stack)}
+try{win.eval(scripts.map(file=>fs.readFileSync(root+file,'utf8')).join('\n;\n')+'\n;window.fixtureData=()=>appData;window.fixtureRenderCountries=()=>renderCountries(appData.countries);');}catch(e){errors.push(e.stack)}
 win.document.dispatchEvent(new win.Event('DOMContentLoaded'));win.dispatchEvent(new win.Event('pageshow'));
 const wait=ms=>new Promise(r=>setTimeout(r,ms));const click=s=>{const e=win.document.querySelector(s);assert(e,s);if(e.matches('.tab')){win.document.elementFromPoint=()=>e;e.dispatchEvent(new win.PointerEvent('pointerdown',{bubbles:true,isPrimary:true,pointerId:1,clientX:1,clientY:1}));e.dispatchEvent(new win.PointerEvent('pointerup',{bubbles:true,isPrimary:true,pointerId:1,clientX:1,clientY:1}));}e.click()};
 await wait(600);assert.equal(errors.length,0,errors.join('\n'));assert.equal(win.document.querySelectorAll('.day-cell').length>=28,true);
@@ -92,7 +92,7 @@ fixture.dayOverrides=[
  {'Country Code':'EX',Date:year+'-12-30','Count Override':false},
  {'Country Code':'EX',Date:futureYear+'-01-03','Count Override':1}
 ];
-win.eval('renderCountries(appData.countries)');
+win.fixtureRenderCountries();
 await wait(50);
 const grouped=[...win.document.querySelector('#countryList').children];
 const headings=grouped.filter(el=>el.classList.contains('country-year-heading'));

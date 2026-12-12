@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   list-loading:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -35,3 +35,12 @@ jobs:
           node tests/performance.mjs
           node tests/dom-smoke.mjs
           node tests/notebook-smoke.mjs
+
+      - name: Install real browser test dependency
+        run: |
+          npm install --prefix "$RUNNER_TEMP/list-test-deps" --no-save --package-lock=false playwright@1.51.1
+          "$RUNNER_TEMP/list-test-deps/node_modules/.bin/playwright" install --with-deps webkit chromium
+      - name: Verify mobile Notes layout and browser touch handling
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/list-test-deps/node_modules/playwright
+        run: node tests/notebook-browser.mjs

@@ -311,6 +311,9 @@
   refreshBtn.addEventListener('click',()=>load(true));
   newNoteBtn.addEventListener('click',createNote);
   backBtn.addEventListener('click',goBack);
+  // A background list read must not replace the active touch target mid-gesture.
+  noteView.addEventListener('lexi-note-touch-start',noteInteraction);
+  $('linkedNoteView').addEventListener('lexi-note-touch-start',noteInteraction);
   unlockBtn.addEventListener('click',unlockActive);
   editBtn.addEventListener('click',()=>enterEdit('body'));
   saveBtn.addEventListener('click',saveAndStay);

@@ -15,21 +15,24 @@
     return x<=row.getBoundingClientRect().left+52?button:null;
   }
   let gesture=null,blockClickUntil=0;
+  // A new physical pointer press is never the compatibility click from a prior swipe.
+  document.addEventListener('pointerdown',()=>{blockClickUntil=0;},{capture:true,passive:true});
+  // Claim an unmistakably horizontal rightward drag early, but never permanently
+  // classify a gesture as vertical from its first few pixels of finger jitter.
   function classify(dx,dy,state){
-    if(state.axis)return;
-    const ax=Math.abs(dx),ay=Math.abs(dy);
-    if(ay>=12&&ay>=ax){state.axis='vertical';return;}
-    if(ax>=12&&ax>ay*1.2)state.axis='horizontal';
+    if(state.horizontal)return;
+    if(Math.abs(dx)>=6&&Math.abs(dx)>Math.abs(dy)*1.1)state.horizontal=true;
   }
   function start(view,back,e){
-    gesture=null;
+    gesture=null;blockClickUntil=0;
     if(view.hidden||e.touches.length!==1)return;
     const target=element(e.target);
     if(!target||target.closest('input,textarea,select,dialog,[contenteditable="true"],.format-bar'))return;
     const t=e.touches[0];
-    gesture={view,back,target,x:t.clientX,y:t.clientY,id:t.identifier,axis:null,
+    gesture={view,back,target,x:t.clientX,y:t.clientY,id:t.identifier,horizontal:false,
       checkbox:view===noteView?checkboxHit(target,t.clientX):null,
       tapEdit:view===noteView&&!readMode.hidden&&editMode.hidden&&noteContent.contains(target)&&!interactive(target)};
+    view.dispatchEvent(new Event('lexi-note-touch-start'));
   }
   function move(e){
     const s=gesture;
@@ -38,7 +41,7 @@
     const t=e.touches[0];
     if(t.identifier!==s.id){gesture=null;return;}
     classify(t.clientX-s.x,t.clientY-s.y,s);
-    if(s.axis==='horizontal'&&e.cancelable)e.preventDefault();
+    if(s.horizontal&&e.cancelable)e.preventDefault();
   }
   function end(e){
     const s=gesture;gesture=null;
@@ -47,14 +50,14 @@
     if(!t)return;
     const dx=t.clientX-s.x,dy=t.clientY-s.y;
     classify(dx,dy,s);
-    const back=s.axis==='horizontal'&&dx>=48&&dx>Math.abs(dy)*1.25;
-    const tap=!s.axis&&Math.abs(dx)<12&&Math.abs(dy)<12;
-    if(back||s.axis==='horizontal'||(tap&&(s.checkbox||s.tapEdit))){
+    const back=dx>=40&&dx>Math.abs(dy)*1.15;
+    const tap=!s.horizontal&&Math.abs(dx)<12&&Math.abs(dy)<12;
+    if(back||s.horizontal||(tap&&(s.checkbox||s.tapEdit))){
       if(e.cancelable)e.preventDefault();
       e.stopPropagation();
       // Prevent a synthesized click from checking a row, opening a link or editing
       // after a handled swipe. Programmatic back/checkbox clicks remain valid.
-      blockClickUntil=Date.now()+450;
+      blockClickUntil=Date.now()+350;
       if(back)s.back.click();
       else if(tap&&s.checkbox)s.checkbox.click();
       else if(tap&&s.tapEdit&&!readMode.hidden)readBody.click();

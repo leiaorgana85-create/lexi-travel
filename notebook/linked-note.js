@@ -16,9 +16,6 @@
   function hide(){requestId++;view.hidden=true}
   function appendCard(target,q,open){
     if(q&&!('thyroid labs linked read-only'.includes(q)))return false;
-    const section=document.createElement('section');section.className='note-list-section';
-    const heading=document.createElement('div');heading.className='note-list-heading';heading.textContent='Linked';
-    const list=document.createElement('div');list.className='note-section-list';
     const card=document.createElement('div');card.className='note-card';
     const inner=document.createElement('div');inner.className='note-card-inner';
     const button=document.createElement('button');button.type='button';button.className='note-main note-open-btn';
@@ -26,7 +23,7 @@
     const title=document.createElement('div');title.className='note-title';title.textContent='Thyroid Labs';
     const preview=document.createElement('div');preview.className='note-preview';preview.textContent='Linked spreadsheet · Read-only';
     row.append(title);button.append(row,preview);button.addEventListener('click',open);
-    inner.append(button);card.append(inner);list.append(card);section.append(heading,list);target.append(section);return true;
+    inner.append(button);card.append(inner);target.append(card);return true;
   }
   function render(note){
     const parsed=JSON.parse(String(note.Body||''));

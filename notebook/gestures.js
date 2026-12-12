@@ -1,154 +1,86 @@
 (() => {
   'use strict';
-
-  const $ = id => document.getElementById(id);
-  const noteView = $('noteView');
-  const noteContent = $('noteContent');
-  const readBody = $('readBody');
-  const readMode = $('readMode');
-  const editMode = $('editMode');
-  const readTitle = $('readTitle');
-  const titleInput = $('titleInput');
-  const bodyInput = $('bodyInput');
-  const saveStatus = $('saveStatus');
-  const emailBtn = $('emailBtn');
-  const shareBtn = $('shareBtn');
-  const deleteBtn = $('deleteBtn');
-  const saveBtn = $('saveBtn');
-  const backBtn = $('backBtn');
-
-  if (!noteView || !noteContent || !readBody || !readMode || !editMode ||
-      !readTitle || !titleInput || !bodyInput || !saveStatus || !emailBtn ||
-      !shareBtn || !deleteBtn || !saveBtn || !backBtn) return;
-
-  const elementTarget = target => {
-    if (!target) return null;
-    if (target.nodeType === 1) return target;
-    return target.parentElement || null;
-  };
-
-  const isInteractive = target => {
-    const el = elementTarget(target);
-    return Boolean(el && el.closest && el.closest('button, a, dialog'));
-  };
-
-  const bodyFromReadView = () => Array.from(readBody.children).map(row => {
-    if (row.querySelector && row.querySelector('hr')) return '---';
-    const marker = row.querySelector ? row.querySelector('.marker') : null;
-    if (!marker) {
-      const text = row.textContent || '';
-      return text === ' ' ? '' : text;
-    }
-    const text = Array.from(row.children || [])
-      .filter(el => el !== marker)
-      .map(el => el.textContent || '')
-      .join('');
-    const mark = marker.textContent || '';
-    if (row.classList && row.classList.contains('check')) {
-      return `${mark === '☑' ? '[x]' : '[ ]'} ${text}`;
-    }
-    if (mark === '•') return `• ${text}`;
-    if (/^\d+\.$/.test(mark)) return `${mark} ${text}`;
-    return `${mark} ${text}`.trimEnd();
-  }).join('\n');
-
-  function fallbackEnterEdit() {
-    if (readMode.hidden || !editMode.hidden) return;
-    readMode.hidden = true;
-    editMode.hidden = false;
-    emailBtn.hidden = true;
-    shareBtn.hidden = true;
-    deleteBtn.hidden = true;
-    saveBtn.hidden = false;
-    titleInput.value = readTitle.textContent || '';
-    bodyInput.value = bodyFromReadView();
-    saveStatus.textContent = '';
-    requestAnimationFrame(() => {
-      bodyInput.focus();
-      const end = bodyInput.value.length;
-      if (bodyInput.setSelectionRange) bodyInput.setSelectionRange(end, end);
-    });
+  const $=id=>document.getElementById(id);
+  const noteView=$('noteView'),linkedView=$('linkedNoteView'),noteContent=$('noteContent'),readMode=$('readMode'),readBody=$('readBody'),editMode=$('editMode');
+  if(!noteView||!linkedView||!noteContent||!readMode||!readBody||!editMode)return;
+  const element=t=>t?.nodeType===1?t:t?.parentElement;
+  const interactive=t=>Boolean(t?.closest('button,a,input,textarea,select,dialog,[contenteditable="true"]'));
+  function checkboxHit(target,x){
+    const row=target?.closest('.read-line.check');
+    if(!row||readMode.hidden||!readMode.contains(row))return null;
+    const button=row.querySelector('.check-toggle');
+    if(!button)return null;
+    // Direct hits and the existing forgiving checkbox lane share this handler.
+    if(target.closest('.check-toggle'))return button;
+    return x<=row.getBoundingClientRect().left+52?button:null;
   }
-
-  function enterEdit() {
-    if (readMode.hidden) return;
-    readBody.click();
-    if (!readMode.hidden) fallbackEnterEdit();
+  let gesture=null,blockClickUntil=0;
+  function classify(dx,dy,state){
+    if(state.axis)return;
+    const ax=Math.abs(dx),ay=Math.abs(dy);
+    if(ay>=12&&ay>=ax){state.axis='vertical';return;}
+    if(ax>=12&&ax>ay*1.2)state.axis='horizontal';
   }
-
-  let gesture = null;
-
-  noteView.addEventListener('touchstart', e => {
-    if (e.touches.length !== 1) {
-      gesture = null;
-      return;
+  function start(view,back,e){
+    gesture=null;
+    if(view.hidden||e.touches.length!==1)return;
+    const target=element(e.target);
+    if(!target||target.closest('input,textarea,select,dialog,[contenteditable="true"],.format-bar'))return;
+    const t=e.touches[0];
+    gesture={view,back,target,x:t.clientX,y:t.clientY,id:t.identifier,axis:null,
+      checkbox:view===noteView?checkboxHit(target,t.clientX):null,
+      tapEdit:view===noteView&&!readMode.hidden&&editMode.hidden&&noteContent.contains(target)&&!interactive(target)};
+  }
+  function move(e){
+    const s=gesture;
+    if(!s)return;
+    if(e.touches.length!==1){gesture=null;return;}
+    const t=e.touches[0];
+    if(t.identifier!==s.id){gesture=null;return;}
+    classify(t.clientX-s.x,t.clientY-s.y,s);
+    if(s.axis==='horizontal'&&e.cancelable)e.preventDefault();
+  }
+  function end(e){
+    const s=gesture;gesture=null;
+    if(!s||s.view.hidden)return;
+    const t=Array.from(e.changedTouches).find(t=>t.identifier===s.id);
+    if(!t)return;
+    const dx=t.clientX-s.x,dy=t.clientY-s.y;
+    classify(dx,dy,s);
+    const back=s.axis==='horizontal'&&dx>=48&&dx>Math.abs(dy)*1.25;
+    const tap=!s.axis&&Math.abs(dx)<12&&Math.abs(dy)<12;
+    if(back||s.axis==='horizontal'||(tap&&(s.checkbox||s.tapEdit))){
+      if(e.cancelable)e.preventDefault();
+      e.stopPropagation();
+      // Prevent a synthesized click from checking a row, opening a link or editing
+      // after a handled swipe. Programmatic back/checkbox clicks remain valid.
+      blockClickUntil=Date.now()+450;
+      if(back)s.back.click();
+      else if(tap&&s.checkbox)s.checkbox.click();
+      else if(tap&&s.tapEdit&&!readMode.hidden)readBody.click();
     }
-    const target = elementTarget(e.target);
-    if (!target || isInteractive(target)) {
-      gesture = null;
-      return;
-    }
-
-    const touch = e.touches[0];
-    gesture = {
-      x: touch.clientX,
-      y: touch.clientY,
-      horizontal: false,
-      tapSurface: !readMode.hidden &&
-        (target === noteContent || target === readMode ||
-         (noteContent.contains && noteContent.contains(target)))
-    };
-
-    // Retired edge-only handlers in app.js are bubble-phase. Keep this
-    // surface gesture authoritative without blocking native scrolling.
-    e.stopPropagation();
-  }, { capture: true, passive: true });
-
-  noteView.addEventListener('touchmove', e => {
-    if (!gesture || e.touches.length !== 1) return;
-    const touch = e.touches[0];
-    const dx = touch.clientX - gesture.x;
-    const dy = touch.clientY - gesture.y;
-
-    e.stopPropagation();
-    if (!gesture.horizontal && dx > 14 && Math.abs(dx) > Math.abs(dy) * 1.2) {
-      gesture.horizontal = true;
-    }
-    if (gesture.horizontal && e.cancelable) e.preventDefault();
-  }, { capture: true, passive: false });
-
-  noteView.addEventListener('touchend', e => {
-    if (!gesture || !e.changedTouches.length) return;
-    const state = gesture;
-    gesture = null;
-    const touch = e.changedTouches[0];
-    const dx = touch.clientX - state.x;
-    const dy = touch.clientY - state.y;
-    const swipeBack = state.horizontal && dx > 60 && Math.abs(dy) < 72;
-    const tapSurface = state.tapSurface && Math.abs(dx) < 12 && Math.abs(dy) < 12;
-
-    e.stopPropagation();
-    if (swipeBack) {
-      if (e.cancelable) e.preventDefault();
-      backBtn.click();
-      return;
-    }
-    if (tapSurface && !readMode.hidden) {
-      if (e.cancelable) e.preventDefault();
-      enterEdit();
-    }
-  }, { capture: true, passive: false });
-
-  noteView.addEventListener('touchcancel', e => {
-    gesture = null;
-    e.stopPropagation();
-  }, { capture: true, passive: true });
-
-  // Mouse/trackpad: the entire read surface is editable, not only text rows.
-  noteContent.addEventListener('click', e => {
-    if (readMode.hidden || isInteractive(e.target)) return;
-    const target = elementTarget(e.target);
-    if (!target || !(target === noteContent || target === readMode || readMode.contains(target))) return;
-    enterEdit();
+  }
+  for(const [view,back]of [[noteView,$('backBtn')],[linkedView,$('linkedBackBtn')]]){
+    if(!back)continue;
+    view.addEventListener('touchstart',e=>start(view,back,e),{capture:true,passive:true});
+    view.addEventListener('touchmove',move,{capture:true,passive:false});
+    view.addEventListener('touchend',end,{capture:true,passive:false});
+    view.addEventListener('touchcancel',()=>{gesture=null;},{capture:true,passive:true});
+    view.addEventListener('click',e=>{
+      if(e.isTrusted&&Date.now()<blockClickUntil){e.preventDefault();e.stopImmediatePropagation();}
+    },true);
+  }
+  // Keep mouse/trackpad checkbox hit area and click-to-edit on blank read surfaces.
+  readMode.addEventListener('click',e=>{
+    const t=element(e.target);
+    if(!t||t.closest('button,a')||!e.isTrusted)return;
+    const button=checkboxHit(t,e.clientX);
+    if(button){e.preventDefault();e.stopImmediatePropagation();button.click();}
+  },true);
+  noteContent.addEventListener('click',e=>{
+    const t=element(e.target);
+    if(readMode.hidden||!editMode.hidden||interactive(t)||!t||!noteContent.contains(t))return;
+    // readBody's ordinary click handler already opened edit mode when the click bubbled.
+    if(!readBody.contains(t))readBody.click();
   });
 })();

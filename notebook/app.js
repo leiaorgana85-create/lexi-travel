@@ -17,7 +17,7 @@
   const editMode=$('editMode'), titleInput=$('titleInput'), bodyInput=$('bodyInput'), formatBar=$('formatBar'), saveStatus=$('saveStatus'), toast=$('toast');
   const pinDialog=$('pinDialog'), pinForm=$('pinForm'), pinDialogTitle=$('pinDialogTitle'), pinDialogText=$('pinDialogText'), pinInput=$('pinInput'), pinConfirmInput=$('pinConfirmInput'), pinError=$('pinError'), pinCancelBtn=$('pinCancelBtn'), pinSubmitBtn=$('pinSubmitBtn');
 
-  let notes=[], activeId='', activeNote=null, pinConfigured=false, pinResolver=null, pinMode='unlock', dirty=false, searchTimer=0, toastTimer=0, swipeStart=null, interactionRevision=0;
+  let notes=[], activeId='', activeNote=null, pinConfigured=false, pinResolver=null, pinMode='unlock', dirty=false, searchTimer=0, toastTimer=0, interactionRevision=0;
   const isTrue=v=>v===true||String(v||'').toLowerCase()==='true';
   const cleanTitle=v=>String(v||'').trim()==='Untitled Note'?'':String(v||'');
   const isBlankNote=(title,body)=>!cleanTitle(title).trim()&&!String(body||'').trim();
@@ -69,14 +69,17 @@
     return merged.filter(n=>!locallyDeleted(n.ID));
   }
   let pendingFlight=null, syncing=false, lastSyncError='';
+  function setSyncStatus(full,short=full){syncStatus.textContent=short;syncStatus.title=full;syncStatus.setAttribute('aria-label',full)}
   function updateSyncStatus(){
     const count=Object.keys(readPending()).length+Object.keys(readPendingDeletes()).length;
-    syncStatus.textContent=navigator.onLine===false
+    const full=navigator.onLine===false
       ?(count?`Offline · ${count} saved on device · sync pending`:'Offline · saved notes available')
       :count
         ?syncing?`Syncing · ${count} change${count===1?'':'s'} remaining`
           :lastSyncError?`Saved on device · ${count} pending · ${lastSyncError}`:`Saved on device · ${count} pending`
         :'Synced';
+    const short=navigator.onLine===false?'Offline':count?(syncing?'Syncing…':`${count} pending`):'Synced';
+    setSyncStatus(full,short);
   }
   function flushPending(){
     if(navigator.onLine===false){updateSyncStatus();return Promise.resolve()}
@@ -164,19 +167,12 @@
     const del=iconButton('trash','card-action-btn delete-card-btn','Delete note','Delete');del.addEventListener('click',()=>deleteNote(note,false));
     controls.append(pin,lock,del);inner.append(main,controls);card.append(inner);target.append(card);
   }
-  function appendSection(label,data){
-    if(!data.length)return;
-    const section=document.createElement('section');section.className='note-list-section';
-    const heading=document.createElement('div');heading.className='note-list-heading';heading.textContent=label;
-    const list=document.createElement('div');list.className='note-section-list';
-    data.forEach(note=>appendNoteCard(note,list));section.append(heading,list);notesList.append(section);
-  }
   function renderList(){
     const q=searchInput.value.trim().toLowerCase();clearSearchBtn.hidden=!q;
     const data=notes.filter(n=>!isTrue(n.Archived)&&!locallyDeleted(n.ID)).filter(n=>!q||`${n.Title||''}\n${isTrue(n.Locked)?'':n.Body||''}`.toLowerCase().includes(q)).sort((a,b)=>Date.parse(b['Updated At']||0)-Date.parse(a['Updated At']||0));
     const pinned=data.filter(n=>isTrue(n.Pinned)),regular=data.filter(n=>!isTrue(n.Pinned));
     notesList.replaceChildren();emptyState.hidden=data.length>0;emptyState.textContent=q?'No notes match your search.':'No notes yet.';
-    appendSection('Pinned',pinned);appendSection('Notes',regular);
+    [...pinned,...regular].forEach(note=>appendNoteCard(note,notesList));
     if(window.LexiLinkedNote.appendCard(notesList,q,()=>openLinkedNote()))emptyState.hidden=true;
   }
 
@@ -186,7 +182,7 @@
   function paintNote(note){activeNote=note;readTitle.textContent=cleanTitle(note.Title);readTitle.hidden=!cleanTitle(note.Title).trim();renderBody(note.Body||'');lockedGate.hidden=true;noteContent.hidden=false;readMode.hidden=false;editMode.hidden=true;dirty=false;setToolbarMode('read')}
 
   async function openNote(id,remember=true){if(remember)noteInteraction();activeId=id;const indexNote=notes.find(n=>String(n.ID)===String(id)&&!isTrue(n.Archived));if(!indexNote)return false;topbar.hidden=true;listView.hidden=true;connectView.hidden=true;noteView.hidden=false;newNoteBtn.hidden=true;if(remember)rememberView('note',id);if(isTrue(indexNote.Locked)&&!indexNote.Body){noteContent.hidden=true;lockedGate.hidden=false;activeNote=indexNote;setToolbarMode('locked');return true}paintNote(indexNote);return true}
-  async function unlockActive(){noteInteraction();const pin=sessionPin()||await askPin('unlock');if(!pin)return;try{const d=await requestGet('get',{id:activeId,pin});d.note.Title=cleanTitle(d.note.Title);sessionStorage.setItem(PIN_SESSION,pin);const i=notes.findIndex(n=>String(n.ID)===String(activeId));if(i>=0)notes[i]={...notes[i],...d.note};paintNote(d.note);syncStatus.textContent='Unlocked for this session'}catch(e){sessionStorage.removeItem(PIN_SESSION);showToast(e.message,true)}}
+  async function unlockActive(){noteInteraction();const pin=sessionPin()||await askPin('unlock');if(!pin)return;try{const d=await requestGet('get',{id:activeId,pin});d.note.Title=cleanTitle(d.note.Title);sessionStorage.setItem(PIN_SESSION,pin);const i=notes.findIndex(n=>String(n.ID)===String(activeId));if(i>=0)notes[i]={...notes[i],...d.note};paintNote(d.note);setSyncStatus('Unlocked for this session','Unlocked')}catch(e){sessionStorage.removeItem(PIN_SESSION);showToast(e.message,true)}}
 
   function enterEdit(focusTarget='body'){const n=current();if(!n)return;noteInteraction();readMode.hidden=true;editMode.hidden=false;setToolbarMode('edit');titleInput.value=cleanTitle(n.Title);bodyInput.value=n.Body||'';dirty=false;saveStatus.textContent='';setTimeout(()=>{if(focusTarget==='title'){titleInput.focus();titleInput.setSelectionRange(0,titleInput.value.length)}else{bodyInput.focus();const end=bodyInput.value.length;bodyInput.setSelectionRange(end,end)}},20)}
   function markDirty(){
@@ -294,15 +290,15 @@
     const key=localStorage.getItem(KEY_STORAGE);if(!key){showConnect('Connect Lexi Travel in Settings first.');return}
     if(navigator.onLine===false){updateSyncStatus();return}
     const startedRevision=interactionRevision;
-    if(show)syncStatus.textContent='Refreshing…';
+    if(show)setSyncStatus('Refreshing…');
     try{
       const d=await requestGet('list');pinConfigured=Boolean(d.pinConfigured);
       if(interactionRevision!==startedRevision||!editMode.hidden){updateSyncStatus();await flushPending();return}
       notes=mergePending(Array.isArray(d.notes)?d.notes:[]);saveCache();restoreLastView();updateSyncStatus();await flushPending();
     }catch(e){
       if(e.message==='Unauthorized'){showConnect('Travel connection not accepted. Check Settings.');return}
-      if(interactionRevision!==startedRevision){syncStatus.textContent=`Sync delayed · ${e.message}`;return}
-      const c=readCache();if(c?.notes){notes=mergePending(c.notes);pinConfigured=Boolean(c.pinConfigured);restoreLastView();syncStatus.textContent='Saved notes · connection unavailable'}else showConnect(e.message);
+      if(interactionRevision!==startedRevision){setSyncStatus(`Sync delayed · ${e.message}`,'Sync delayed');return}
+      const c=readCache();if(c?.notes){notes=mergePending(c.notes);pinConfigured=Boolean(c.pinConfigured);restoreLastView();setSyncStatus('Saved notes · connection unavailable','Unavailable')}else showConnect(e.message);
     }
   }
 
@@ -329,9 +325,6 @@
   formatBar.addEventListener('pointerdown',e=>e.preventDefault());
   formatBar.addEventListener('click',e=>{const b=e.target.closest('button[data-tool]');if(b)applyTool(b.dataset.tool)});
   connectBtn.addEventListener('click',()=>{if(!localStorage.getItem(KEY_STORAGE))document.getElementById('settingsBtn').click();else load(true)});
-
-  noteView.addEventListener('touchstart',e=>{if(e.touches.length!==1||e.touches[0].clientX>52){swipeStart=null;return}swipeStart={x:e.touches[0].clientX,y:e.touches[0].clientY}}, {passive:true});
-  noteView.addEventListener('touchend',e=>{if(!swipeStart||!e.changedTouches.length)return;const t=e.changedTouches[0],dx=t.clientX-swipeStart.x,dy=t.clientY-swipeStart.y;swipeStart=null;if(dx>72&&Math.abs(dy)<58&&dx>Math.abs(dy)*1.35)goBack()}, {passive:true});
 
   const notebookView=document.getElementById('notesView');
   const isVisible=()=>notebookView.classList.contains('active');

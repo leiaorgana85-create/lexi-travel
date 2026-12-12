@@ -1,7 +1,7 @@
 (() => {
   'use strict';
-  const API_URL = 'https://script.google.com/macros/s/AKfycbwsZrm-TgtziRbM7AkJ538pmozw4CNsZA_tGApk6Osz-Sa9IXqvAl_SRbeMvdC-LUWK/exec';
-  const KEY_STORAGE = 'lexiNotesApiKey';
+  const API_URL = 'https://script.google.com/macros/s/AKfycbxeJRgEegJlc7kmtstRJtF0X-b4-0QBk-9dqBpCooDOs4NfPomi4_Kptb0CDSIAqqDw/exec';
+  const KEY_STORAGE = 'lexiTravelApiKey';
   const CACHE_STORAGE = 'lexiNotesIndexCacheV1';
   const PENDING_STORAGE = 'lexiNotesPendingUpsertsV1';
   const DELETE_STORAGE = 'lexiNotesPendingDeletesV1';
@@ -11,7 +11,7 @@
   const $ = id => document.getElementById(id);
   const topbar=$('topbar'), connectView=$('connectView'), listView=$('listView'), noteView=$('noteView');
   const searchInput=$('searchInput'), clearSearchBtn=$('clearSearchBtn'), notesList=$('notesList'), emptyState=$('emptyState'), syncStatus=$('syncStatus');
-  const apiKeyInput=$('apiKeyInput'), connectBtn=$('connectBtn'), connectError=$('connectError'), refreshBtn=$('refreshBtn'), newNoteBtn=$('newNoteBtn');
+  const connectBtn=$('connectBtn'), connectError=$('connectError'), refreshBtn=$('refreshBtn'), newNoteBtn=$('newNoteBtn');
   const backBtn=$('backBtn'), editBtn=$('editBtn'), emailBtn=$('emailBtn'), shareBtn=$('shareBtn'), deleteBtn=$('deleteBtn'), saveBtn=$('saveBtn');
   const lockedGate=$('lockedGate'), unlockBtn=$('unlockBtn'), noteContent=$('noteContent'), readMode=$('readMode'), readTitle=$('readTitle'), readBody=$('readBody');
   const editMode=$('editMode'), titleInput=$('titleInput'), bodyInput=$('bodyInput'), formatBar=$('formatBar'), saveStatus=$('saveStatus'), toast=$('toast');
@@ -123,18 +123,18 @@
   async function requestGet(action,params={}){
     if(!apiReady()) throw new Error('Backend not deployed yet');
     const key=localStorage.getItem(KEY_STORAGE);if(!key)throw new Error('Not connected');
-    const url=new URL(API_URL);url.searchParams.set('key',key);url.searchParams.set('action',action);url.searchParams.set('_',String(Date.now()));
+    const url=new URL(API_URL);url.searchParams.set('key',key);url.searchParams.set('action','notes'+action);url.searchParams.set('_',String(Date.now()));
     Object.entries(params).forEach(([k,v])=>{if(v!==undefined&&v!==null&&v!=='')url.searchParams.set(k,String(v))});
-    const r=await fetch(url.toString(),{cache:'no-store',redirect:'follow'});if(!r.ok)throw new Error(`HTTP ${r.status}`);const d=await r.json();if(!d.ok)throw new Error(d.error||'Request failed');return d;
+    const r=await window.lexiNotebookFetch(url.toString(),{cache:'no-store',redirect:'follow'});if(!r.ok)throw new Error(`HTTP ${r.status}`);const d=await r.json();if(!d.ok)throw new Error(d.error||'Request failed');return d;
   }
   async function requestPost(action,params={}){
     if(!apiReady()) throw new Error('Backend not deployed yet');
     const key=localStorage.getItem(KEY_STORAGE);if(!key)throw new Error('Not connected');
-    const body=new URLSearchParams({key,action});Object.entries(params).forEach(([k,v])=>body.set(k,v==null?'':String(v)));
-    const r=await fetch(API_URL,{method:'POST',body,cache:'no-store',redirect:'follow'});if(!r.ok)throw new Error(`HTTP ${r.status}`);const d=await r.json();if(!d.ok)throw new Error(d.error||'Request failed');return d;
+    const body=new URLSearchParams({key,action:'notes'+action});Object.entries(params).forEach(([k,v])=>body.set(k,v==null?'':String(v)));
+    const r=await window.lexiNotebookFetch(API_URL,{method:'POST',body,cache:'no-store',redirect:'follow'});if(!r.ok)throw new Error(`HTTP ${r.status}`);const d=await r.json();if(!d.ok)throw new Error(d.error||'Request failed');return d;
   }
 
-  function showConnect(message=''){window.LexiLinkedNote.hide();connectView.hidden=false;listView.hidden=true;noteView.hidden=true;newNoteBtn.hidden=true;connectError.textContent=message}
+  function showConnect(message=''){window.LexiLinkedNote.hide();topbar.hidden=false;connectView.hidden=false;listView.hidden=true;noteView.hidden=true;newNoteBtn.hidden=true;connectError.textContent=message}
   function showList(remember=true){window.LexiLinkedNote.hide();connectView.hidden=true;noteView.hidden=true;listView.hidden=false;topbar.hidden=false;newNoteBtn.hidden=false;activeId='';activeNote=null;if(remember)rememberView('list');renderList()}
   function restoreLastView(){const state=readViewState();if(state?.view==='note'&&state.id===window.LexiLinkedNote.id){openLinkedNote(false);return}if(state?.view==='note'&&state.id){const note=notes.find(n=>String(n.ID)===String(state.id)&&!isTrue(n.Archived));if(note){openNote(note.ID,false);return}}showList()}
   function openLinkedNote(remember=true){
@@ -279,7 +279,7 @@
   function applyTool(t){if(t==='bullet')return replaceLines(l=>`• ${stripPrefix(l)}`);if(t==='number')return replaceLines((l,i)=>`${i+1}. ${stripPrefix(l)}`);if(t==='check')return replaceLines(l=>`[ ] ${stripPrefix(l)}`);if(t==='indent')return replaceLines(l=>`  ${l}`);if(t==='outdent')return replaceLines(l=>l.startsWith('  ')?l.slice(2):l.startsWith(' ')?l.slice(1):l);if(t==='date'){const d=new Date(),iso=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`,s=bodyInput.selectionStart;bodyInput.setRangeText(`${s>0&&bodyInput.value[s-1]!=='\n'?'\n':''}${iso} — `,s,bodyInput.selectionEnd,'end');bodyInput.focus();markDirty();return}if(t==='undo'||t==='redo'){bodyInput.focus();try{document.execCommand(t)}catch(_){}markDirty()}}
   function listContinue(e){if((e.type==='beforeinput'?e.inputType!=='insertLineBreak'&&e.inputType!=='insertParagraph':e.key!=='Enter')||e.isComposing||e.shiftKey||e.metaKey||e.ctrlKey||e.altKey||bodyInput.selectionStart!==bodyInput.selectionEnd)return;const text=bodyInput.value,caret=bodyInput.selectionStart,ls=text.lastIndexOf('\n',Math.max(0,caret-1))+1,line=text.slice(ls,caret),m=line.match(/^(\s*)([•*-]\s+|\[(?: |x|X)\]\s+|(\d+)\.\s+)(.*)$/);if(!m)return;e.preventDefault();const ind=m[1]||'',p=m[2]||'',c=m[4]||'';if(!c.trim())bodyInput.setRangeText(ind,ls,caret,'end');else{let np=p;if(/^\[(?: |x|X)\]\s+/.test(p))np='[ ] ';if(m[3])np=`${Number(m[3])+1}. `;bodyInput.setRangeText(`\n${ind}${np}`,caret,caret,'end')}markDirty()}
 
-  function askPin(mode){pinMode=mode;pinError.textContent='';pinInput.value='';pinConfirmInput.value='';pinConfirmInput.hidden=mode!=='setup';pinDialogTitle.textContent=mode==='setup'?'Set Lexi Notes PIN':'Unlock note';pinDialogText.textContent=mode==='setup'?'Choose a PIN for locked notes. It is not stored in the app.':'Enter your Lexi Notes PIN.';pinSubmitBtn.textContent=mode==='setup'?'Set PIN':'Unlock';pinDialog.showModal();setTimeout(()=>pinInput.focus(),20);return new Promise(resolve=>{pinResolver=resolve})}
+  function askPin(mode){pinMode=mode;pinError.textContent='';pinInput.value='';pinConfirmInput.value='';pinConfirmInput.hidden=mode!=='setup';pinDialogTitle.textContent=mode==='setup'?'Set Notes PIN':'Unlock note';pinDialogText.textContent=mode==='setup'?'Choose a PIN for locked notes. It is not stored in the app.':'Enter your Notes PIN.';pinSubmitBtn.textContent=mode==='setup'?'Set PIN':'Unlock';pinDialog.showModal();setTimeout(()=>pinInput.focus(),20);return new Promise(resolve=>{pinResolver=resolve})}
   function finishPin(value){pinDialog.close();const r=pinResolver;pinResolver=null;if(r)r(value)}
   pinCancelBtn.addEventListener('click',()=>finishPin(''));
   pinForm.addEventListener('submit',e=>{e.preventDefault();const p=pinInput.value;if(pinMode==='setup'){if(p.length<4){pinError.textContent='Use at least 4 characters.';return}if(p!==pinConfirmInput.value){pinError.textContent='PINs do not match.';return}}if(!p){pinError.textContent='Enter your PIN.';return}finishPin(p)});
@@ -291,7 +291,7 @@
     return loadFlight;
   }
   async function loadNow(show=true){
-    const key=localStorage.getItem(KEY_STORAGE);if(!key){showConnect();return}
+    const key=localStorage.getItem(KEY_STORAGE);if(!key){showConnect('Connect Lexi Travel in Settings first.');return}
     if(navigator.onLine===false){updateSyncStatus();return}
     const startedRevision=interactionRevision;
     if(show)syncStatus.textContent='Refreshing…';
@@ -300,7 +300,7 @@
       if(interactionRevision!==startedRevision||!editMode.hidden){updateSyncStatus();await flushPending();return}
       notes=mergePending(Array.isArray(d.notes)?d.notes:[]);saveCache();restoreLastView();updateSyncStatus();await flushPending();
     }catch(e){
-      if(e.message==='Unauthorized'){localStorage.removeItem(KEY_STORAGE);showConnect('The API key was not accepted.');return}
+      if(e.message==='Unauthorized'){showConnect('Travel connection not accepted. Check Settings.');return}
       if(interactionRevision!==startedRevision){syncStatus.textContent=`Sync delayed · ${e.message}`;return}
       const c=readCache();if(c?.notes){notes=mergePending(c.notes);pinConfigured=Boolean(c.pinConfigured);restoreLastView();syncStatus.textContent='Saved notes · connection unavailable'}else showConnect(e.message);
     }
@@ -328,25 +328,36 @@
   bodyInput.addEventListener('beforeinput',listContinue);
   formatBar.addEventListener('pointerdown',e=>e.preventDefault());
   formatBar.addEventListener('click',e=>{const b=e.target.closest('button[data-tool]');if(b)applyTool(b.dataset.tool)});
-  connectBtn.addEventListener('click',async()=>{const k=apiKeyInput.value.trim();if(!k)return;localStorage.setItem(KEY_STORAGE,k);connectError.textContent='';await load(true);if(!connectView.hidden)localStorage.removeItem(KEY_STORAGE)});
+  connectBtn.addEventListener('click',()=>{if(!localStorage.getItem(KEY_STORAGE))document.getElementById('settingsBtn').click();else load(true)});
 
   noteView.addEventListener('touchstart',e=>{if(e.touches.length!==1||e.touches[0].clientX>52){swipeStart=null;return}swipeStart={x:e.touches[0].clientX,y:e.touches[0].clientY}}, {passive:true});
   noteView.addEventListener('touchend',e=>{if(!swipeStart||!e.changedTouches.length)return;const t=e.changedTouches[0],dx=t.clientX-swipeStart.x,dy=t.clientY-swipeStart.y;swipeStart=null;if(dx>72&&Math.abs(dy)<58&&dx>Math.abs(dy)*1.35)goBack()}, {passive:true});
 
-  const cached=readCache();if(cached?.notes){notes=mergePending(cached.notes);pinConfigured=Boolean(cached.pinConfigured);restoreLastView();updateSyncStatus()}
-  if(localStorage.getItem(KEY_STORAGE))load(false);else showConnect();
-  // iOS resumes/reconnects while the app is open; no Background Sync dependency.
-  window.addEventListener('online',()=>load(false));
-  window.addEventListener('offline',updateSyncStatus);
-  document.addEventListener('visibilitychange',()=>{
-    if(document.visibilityState==='hidden'&&dirty)markDirty();
-    if(document.visibilityState==='visible'){
-      window.LexiLifecycle?.mark('data-refresh-start');
-      load(false).finally(()=>window.LexiLifecycle?.mark('data-refresh-end'));
+  const notebookView=document.getElementById('notesView');
+  const isVisible=()=>notebookView.classList.contains('active');
+  let initialized=false;
+  function start(){
+    if(!initialized){
+      initialized=true;
+      if(localStorage.getItem(KEY_STORAGE)){
+        const cached=readCache();if(cached?.notes){notes=mergePending(cached.notes);pinConfigured=Boolean(cached.pinConfigured);restoreLastView();updateSyncStatus()}
+      }
     }
+    if(window.LexiLinkedNote.visible()){window.LexiLinkedNote.open();return}
+    if(editMode.hidden)load(false);
+  }
+  notebookView.addEventListener('lexi-notebook-visibility',e=>{
+    if(e.detail.active)start();
+    else if(dirty)markDirty();
   });
-  window.addEventListener('pagehide',()=>{if(dirty)markDirty()});
-  setInterval(()=>{if(document.visibilityState!=='hidden'&&navigator.onLine!==false&&(Object.keys(readPending()).length||Object.keys(readPendingDeletes()).length))load(false)},30000);
-  // The containing Travel shell owns the embedded notebook's assets.
-  window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===parent&&e.data?.type==='lexi-notebook-resume'&&editMode.hidden){if(window.LexiLinkedNote.visible())window.LexiLinkedNote.open();else load(false)}});
+  if(isVisible())start();
+  window.addEventListener('online',()=>{if(initialized)load(false)});
+  window.addEventListener('offline',()=>{if(initialized)updateSyncStatus()});
+  document.addEventListener('visibilitychange',()=>{
+    if(!initialized)return;
+    if(document.visibilityState==='hidden'&&dirty)markDirty();
+    if(document.visibilityState==='visible'&&isVisible()&&editMode.hidden)start();
+  });
+  window.addEventListener('pagehide',()=>{if(initialized&&dirty)markDirty()});
+  setInterval(()=>{if(initialized&&document.visibilityState!=='hidden'&&navigator.onLine!==false&&(Object.keys(readPending()).length||Object.keys(readPendingDeletes()).length))load(false)},30000);
 })();

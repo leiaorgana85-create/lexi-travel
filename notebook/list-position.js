@@ -2,6 +2,7 @@
   'use strict';
 
   const STORAGE_KEY = 'lexiNotesListScrollV1';
+  const viewport=document.getElementById('notesView');
   const listView = document.getElementById('listView');
   const noteView = document.getElementById('noteView');
   const notesList = document.getElementById('notesList');
@@ -12,7 +13,7 @@
   let restoreFrame = 0;
 
   function listVisible() {
-    return !listView.hidden;
+    return viewport.classList.contains('active')&&!listView.hidden;
   }
 
   function readPosition() {
@@ -33,7 +34,7 @@
   function savePosition() {
     if (!listVisible()) return;
     if (searchInput && searchInput.value.trim()) return;
-    writePosition(window.scrollY || document.documentElement.scrollTop || 0);
+    writePosition(viewport.scrollTop || 0);
   }
 
   function restorePosition() {
@@ -42,13 +43,13 @@
     cancelAnimationFrame(restoreFrame);
     restoreFrame = requestAnimationFrame(() => {
       restoreFrame = requestAnimationFrame(() => {
-        const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-        window.scrollTo(0, Math.min(target, max));
+        const max = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+        viewport.scrollTo(0, Math.min(target, max));
       });
     });
   }
 
-  window.addEventListener('scroll', () => {
+  viewport.addEventListener('scroll', () => {
     if (!listVisible()) return;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(savePosition, 80);
@@ -63,7 +64,7 @@
     if (listVisible()) {
       restorePosition();
     } else if (noteView && !noteView.hidden) {
-      window.scrollTo(0, 0);
+      viewport.scrollTo(0, 0);
     }
   }).observe(listView, { attributes: true, attributeFilter: ['hidden'] });
 
@@ -74,7 +75,7 @@
   if (searchInput) {
     searchInput.addEventListener('input', () => {
       if (searchInput.value.trim()) {
-        window.scrollTo(0, 0);
+        viewport.scrollTo(0, 0);
         return;
       }
       restorePosition();
@@ -82,5 +83,5 @@
   }
 
   if (listVisible()) restorePosition();
-  else if (noteView && !noteView.hidden) window.scrollTo(0, 0);
+  else if (noteView && !noteView.hidden) viewport.scrollTo(0, 0);
 })();

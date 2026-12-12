@@ -195,7 +195,6 @@ setTimeout(() => {
       const heading = document.createElement('h4');
       heading.className = 'country-year-heading';
       heading.textContent = String(year);
-      heading.style.cssText = 'margin:8px 2px 2px;font-size:14px;font-weight:750';
       list.append(heading);
 
       let shown = 0;

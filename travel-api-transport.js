@@ -253,7 +253,7 @@
 
   document.addEventListener('click', event => {
     const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest('.tab[data-view="notesView"]')) notesRequested = true;
+    if (target?.closest('.tab[data-view="notesView"]') && !document.getElementById?.('lexiNotebook')) notesRequested = true;
   }, true);
 
   window.lexiTravelRequestNotesNextLoad = () => {

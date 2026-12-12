@@ -33,3 +33,4 @@ jobs:
           node tests/list-latency.mjs
           node tests/performance.mjs
           node tests/dom-smoke.mjs
+          node tests/notebook-smoke.mjs

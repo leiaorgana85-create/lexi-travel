@@ -1,0 +1,8 @@
+/* Only the Notes view changes the surrounding shell. */
+.tabbar { grid-template-columns: repeat(4, minmax(0,1fr)); }
+body.lexi-notebook-active .app-shell { height: 100dvh; min-height: 0; overflow: hidden; }
+body.lexi-notebook-active .app-shell > .topbar { display:none; }
+body.lexi-notebook-active .content { display:flex; flex:1; min-height:0; overflow:hidden; padding:0 !important; }
+body.lexi-notebook-active #notesView.active { display:flex; flex:1; min-width:0; min-height:0; }
+#lexiNotebook { width:100%; flex:1; min-height:0; border:0; background:#090b0f; }
+body.lexi-notebook-active .tabbar { position:static; left:auto; transform:none; width:100%; flex:none; }

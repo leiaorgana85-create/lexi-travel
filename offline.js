@@ -30,6 +30,18 @@
   }
   function read(key){try{return JSON.parse(localStorage.getItem(key)||'{}')||{}}catch(_){return {}}}
   function write(key,value){localStorage.setItem(key,JSON.stringify(value))}
+  // One-time cutover: these two lists were intentionally cleared by the owner.
+  // Preserve Calendar, Plan, credentials and all note drafts.
+  try{
+    const marker='lexiTravelListsClearedV111';
+    if(localStorage.getItem(marker)!=='1'){
+      for(const key of ['lexiTravelShoppingCacheV1','lexiTravelVisitCacheV1','lexiTravelVisitDatesV1'])localStorage.removeItem(key);
+      const reads=read(READS),queue=read(QUEUE);
+      for(const id of Object.keys(reads))if(/:(shoppinglist|visitlist)$/.test(id))delete reads[id];
+      for(const [id,record] of Object.entries(queue))if(['shoppingsetbought','visitsetvisited'].includes(record.action))delete queue[id];
+      write(READS,reads);write(QUEUE,queue);localStorage.setItem(marker,'1');
+    }
+  }catch(_){}
   function updateStatus(){if(!badge)return;const n=Object.keys(read(QUEUE)).length;badge.textContent=navigator.onLine===false?'Offline · saved data':n?`${n} waiting to sync`:'';badge.hidden=!badge.textContent}
   function json(data){return new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}})}
   function fingerprint(key){let hash=2166136261;for(const ch of key){hash^=ch.charCodeAt(0);hash=Math.imul(hash,16777619)}return (hash>>>0).toString(16)}

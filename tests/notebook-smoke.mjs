@@ -31,6 +31,7 @@ const beforeSwipeWrites=writes.length;
 for(const [selector,x] of [['.check-toggle',18],['.read-line.check span',40],['.read-line:nth-child(2)',120],['.read-line a',100],['#readTitle',65]]){
  await openDaily();const target=win.document.querySelector(selector);assert(target,selector);await swipe(target,x);assert(win.document.querySelector('#noteView').hidden,selector);assert(!win.document.querySelector('#listView').hidden,selector);
 }
+await openDaily();const jitter=win.document.querySelector('.read-line:nth-child(2)');touch(jitter,'touchstart',100,100);touch(jitter,'touchmove',103,113);touch(jitter,'touchmove',124,114);touch(jitter,'touchmove',150,115);touch(jitter,'touchend',152,115);await wait(40);assert(win.document.querySelector('#noteView').hidden,'initial finger jitter must not veto a clear back swipe');
 assert.equal(writes.length,beforeSwipeWrites,'swipes never change notes');
 await openDaily();
 const cb=win.document.querySelector('.check-toggle');

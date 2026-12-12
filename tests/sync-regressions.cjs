@@ -65,7 +65,7 @@ function storage(seed={}){let m=new Map(Object.entries(seed));return {getItem:k=
  // Display-only thyroid projection: medication sections omitted only from the read-only Thyroid Labs note.
  const thyroidCtx={};
  vm.createContext(thyroidCtx);
- vm.runInContext(func('app.js','noteDisplayBlocks'),thyroidCtx);
+ vm.runInContext(func('notebook/linked-note.js','noteDisplayBlocks'),thyroidCtx);
  const labs={type:'schedule',heading:'Thyroid hormone history',columns:['Date','TSH'],rows:[['sample-date','sample-value']]};
  const meds={type:'schedule',heading:'Medication Timeline',columns:['Date','Details'],rows:[['sample-date','sample-medication']]};
  const readOnly={ID:'thyroid-labs',Category:'read-only'};
@@ -73,7 +73,7 @@ function storage(seed={}){let m=new Map(Object.entries(seed));return {getItem:k=
  assert.deepEqual(project(thyroidCtx.noteDisplayBlocks(readOnly,[labs,meds])),[labs]);
  assert.deepEqual(project(thyroidCtx.noteDisplayBlocks({ID:'another-note',Category:'read-only'},[labs,meds])),[labs,meds]);
  assert.deepEqual(project(thyroidCtx.noteDisplayBlocks({ID:'thyroid-labs',Category:'Regular'},[labs,meds])),[labs,meds]);
- assert(src('app.js').includes('const blocks = noteDisplayBlocks(note, model.blocks);'));
+ assert(src('notebook/linked-note.js').includes('noteDisplayBlocks(note,parsed.blocks)'));
  out.push({test:'thyroid-labs-note-excludes-medication-table-only',passed:true});
  // Startup must not renew projected-cache freshness.
  assert(!src('theme.js').includes('preserveProjectedNotesForImmediateDisplay'));

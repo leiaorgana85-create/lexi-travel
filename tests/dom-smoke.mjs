@@ -35,28 +35,7 @@ try{win.eval(scripts.map(file=>fs.readFileSync(root+file,'utf8')).join('\n;\n')+
 win.document.dispatchEvent(new win.Event('DOMContentLoaded'));win.dispatchEvent(new win.Event('pageshow'));
 const wait=ms=>new Promise(r=>setTimeout(r,ms));const click=s=>{const e=win.document.querySelector(s);assert(e,s);if(e.matches('.tab')){win.document.elementFromPoint=()=>e;e.dispatchEvent(new win.PointerEvent('pointerdown',{bubbles:true,isPrimary:true,pointerId:1,clientX:1,clientY:1}));e.dispatchEvent(new win.PointerEvent('pointerup',{bubbles:true,isPrimary:true,pointerId:1,clientX:1,clientY:1}));}e.click()};
 await wait(600);assert.equal(errors.length,0,errors.join('\n'));assert.equal(win.document.querySelectorAll('.day-cell').length>=28,true);
-click('.tab[data-view="notesView"]');await wait(200);assert(win.document.querySelector('#notesList').textContent.includes('Derived reference'));click('.note-list-item[data-note-id="fixture-projection"]');await wait(100);assert.equal(win.document.querySelector('#noteEditBtn').hidden,true);assert.equal(win.document.querySelector('#noteDeleteBtn').hidden,true);assert.equal(win.document.querySelectorAll('#noteBody table').length,2);assert.equal(win.document.querySelector('#noteBody table tr').children.length,5);
-click('.note-list-item[data-note-id="fixture-note"]');await wait(40);assert.equal(win.document.querySelector('.lexi-note-heading')?.textContent,'Fixture heading');assert.equal(win.document.querySelectorAll('.lexi-note-marker').length,1);
-// Pin and unpin from the actual sidebar control; both changes must reach the backing store.
-const pinSelector='.note-list-item[data-note-id="fixture-note"] .note-list-pin';
-assert(win.document.querySelector(pinSelector),'Writable note needs a pin control');
-assert.equal(win.document.querySelector('.note-list-item[data-note-id="fixture-projection"] .note-list-pin'),null,'Read-only projected notes cannot be pinned');
-click(pinSelector);await wait(250);
-assert.equal(notes.find(n=>n.ID==='fixture-note').Pinned,true,'Pin must persist to the backing store');
-assert(win.document.querySelector('.note-list-item[data-note-id="fixture-note"]')?.classList.contains('pinned-note'),'Pinned note must show pin state');
-assert.equal(win.document.querySelector('.lexi-plain-editor'),null,'Pin must not accidentally open edit mode');
-click(pinSelector);await wait(250);
-assert.equal(notes.find(n=>n.ID==='fixture-note').Pinned,false,'Unpin must persist to the backing store');
-assert(!win.document.querySelector('.note-list-item[data-note-id="fixture-note"]')?.classList.contains('pinned-note'),'Unpinned note must clear pin state');
-assert(calls.filter(c=>c.action==='notepin').length>=2,'Pin must use the targeted notePin action');
-click('.tab[data-view="notesView"]');await wait(120);
-assert(!win.document.querySelector('.note-list-item[data-note-id="fixture-note"]')?.classList.contains('pinned-note'),'Unpinned state must survive reload');
-const task=win.document.querySelector('.lexi-check-input');assert(task);task.click();await wait(1800);
-assert(notes.find(n=>n.ID==='fixture-note').Body.includes('[x] Fixture task'));
-click('.note-list-item[data-note-id="fixture-projection"]');await wait(100);click('.note-list-item[data-note-id="fixture-note"]');await wait(100);
-assert.equal(win.document.querySelector('.lexi-check-input').checked,true);
-win.document.querySelector('.lexi-check-input').click();await wait(1800);assert(notes.find(n=>n.ID==='fixture-note').Body.includes('[ ] Fixture task'));
-click('#noteEditBtn');await wait(40);const editor=win.document.querySelector('.lexi-plain-editor');assert(editor);editor.value='Updated fixture body';click('#noteSaveBtn');await wait(100);assert.equal(notes.find(n=>n.ID==='fixture-note').Body,'Updated fixture body');
+click('.tab[data-view="notesView"]');await wait(100);assert.equal(win.document.querySelector('#lexiNotebook').getAttribute('src'),'notebook/index.html');assert(win.document.body.classList.contains('lexi-notebook-active'));assert.equal(win.document.querySelector('#notesList'),null);assert.equal(win.document.querySelector('.tab[data-view="shoppingView"]'),null);assert.equal(win.document.querySelectorAll('.tab').length,4);
 click('.tab[data-view="calendarView"]');await wait(100);
 assert(![...win.document.querySelectorAll('.day-cell')].some(cell=>cell.textContent.includes('Legacy Calendar To Do')),'Legacy To Do events must not appear in calendar');
 click('.day-cell[aria-label="'+m+'-24"]');await wait(50);
@@ -65,7 +44,7 @@ click('#nextMonthBtn');await wait(150);
 assert(!win.document.querySelector('.day-plan-todo'),'Plan tasks must not appear on Calendar day cells');
 assert(!win.document.querySelector('.pane-plan-todo'),'Plan tasks must not appear in Calendar day details');
 assert(!win.document.querySelector('.day-cell[aria-label="'+nm+'-10"]').textContent.includes('Next month task'),'Dated Plan item must be Plan-only');
-click('.tab[data-view="shoppingView"]');await wait(100);assert(win.document.querySelector('#shoppingListBody').textContent.includes('Item'));click('.tab[data-view="visitView"]');await wait(100);assert(win.document.querySelector('#visitListBody').textContent.includes('Place'));
+click('.tab[data-view="visitView"]');await wait(100);assert(win.document.querySelector('#visitListBody').textContent.includes('Place'));
 if (win.lexiRefreshCompactSelect && htmlRoot === root) {
  const visitButton=win.document.querySelector('#visitListBody .lexi-select-button');assert(visitButton);visitButton.click();
  [...win.document.querySelectorAll('.lexi-select-option')].find(e=>e.textContent==='Tomorrow').click();
@@ -132,4 +111,4 @@ assert.equal(plan.find(item=>item.ID==='overdue-dental')?.Completed,true,'Comple
 assert.equal(plan.find(item=>item.ID==='overdue-dental')?.Month,pm,'Completion keeps original month');
 assert(![...win.document.querySelectorAll('#planChecklist .plan-check-row')].some(row=>row.textContent.includes('Dental Cleaning')),'Completed carried task disappears');
 assert.equal(errors.length,0,errors.join('\n'));
-console.log(JSON.stringify({fullDomSmoke:'passed',tabs:5,projectionTables:2,calendarMonthFetch:'passed',scriptCount:scripts.length,errors,calls:calls.length}));await win.happyDOM.close();
+console.log(JSON.stringify({fullDomSmoke:'passed',tabs:4,embeddedNotebook:true,calendarMonthFetch:'passed',scriptCount:scripts.length,errors,calls:calls.length}));await win.happyDOM.close();

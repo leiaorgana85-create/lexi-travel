@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-build="2026-12-12.country-days-compact-year-divider" data-app-version="v1.10">
+<html lang="en" data-build="2026-12-12.unified-notes" data-app-version="v1.11">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="/lexi-assets/travel-logo.png?v=3">
   <title>Lexi Travel</title>
-  <script src="offline.js?v=6"></script>
+  <script src="offline.js?v=7"></script>
   <script src="theme.js?v=2"></script>
   <link rel="stylesheet" href="styles.css?v=5">
   <link rel="stylesheet" href="calendar-fixes.css?v=20">
@@ -18,9 +18,6 @@
   <link rel="stylesheet" href="calendar-sync.css?v=1">
   <link rel="stylesheet" href="calendar-ui-tweaks.css?v=7">
   <link rel="stylesheet" href="calendar-edit-top.css?v=2">
-  <link rel="stylesheet" href="notes-ui.css?v=9">
-  <link rel="stylesheet" href="notes-plain-tools.css?v=3">
-  <link rel="stylesheet" href="notes-table-layout.css?v=2">
   <link rel="stylesheet" href="shopping-list.css?v=10">
   <link rel="stylesheet" href="visit-list.css?v=3">
   <link rel="stylesheet" href="plan-ui.css?v=8">
@@ -28,6 +25,7 @@
   <link rel="stylesheet" href="theme.css?v=1">
   <link rel="stylesheet" href="ui-system.css?v=3">
   <link rel="stylesheet" href="compact-select.css?v=1">
+  <link rel="stylesheet" href="notebook-host.css?v=1">
 </head>
 <body>
   <div class="app-shell">
@@ -70,45 +68,7 @@
         </section>
       </section>
 
-      <section id="notesView" class="view" aria-label="Notes">
-        <div id="notesLayout" class="notes-layout">
-          <aside class="notes-sidebar" aria-label="Note list">
-            <div class="notes-sidebar-head">
-              <strong>Notes</strong>
-              <button id="notesCloseBtn" class="notes-close-btn" type="button" aria-label="Close note list">×</button>
-            </div>
-            <div id="notesList" class="notes-list"></div>
-          </aside>
-
-          <article class="note-workspace" aria-label="Selected note">
-            <div class="note-toolbar">
-              <button id="notesListBtn" class="notes-list-btn" type="button" aria-label="Open note list">☰</button>
-              <div class="note-title-wrap">
-                <h2 id="noteTitle" class="note-title">Notes</h2>
-                <input id="noteTitleInput" class="note-title-input" type="text" aria-label="Note title" hidden>
-              </div>
-              <div class="note-actions">
-                <button id="noteEditBtn" class="note-action-btn" type="button">Edit</button>
-                <button id="noteCancelBtn" class="note-action-btn" type="button" hidden>Cancel</button>
-                <button id="noteSaveBtn" class="note-action-btn primary" type="button" hidden>Save</button>
-              </div>
-            </div>
-            <div id="noteSaveStatus" class="note-save-status" aria-live="polite"></div>
-            <div id="noteBody" class="note-body">
-              <div class="note-empty">Open Notes to load your saved notes.</div>
-            </div>
-          </article>
-        </div>
-      </section>
-
-      <section id="shoppingView" class="view shopping-view" aria-label="Shopping">
-        <div class="shopping-head">
-          <div id="shoppingStatus" class="shopping-status" aria-live="polite"></div>
-        </div>
-        <div id="shoppingListBody">
-          <div class="shopping-message">Open Shopping to load your list.</div>
-        </div>
-      </section>
+      <section id="notesView" class="view" aria-label="Notes"><iframe id="lexiNotebook" title="Notes" allow="web-share"></iframe></section>
 
       <section id="visitView" class="view visit-view" aria-label="Visit">
         <div class="visit-head">
@@ -190,7 +150,6 @@
       <button class="tab active" data-view="calendarView" type="button">Calendar</button>
       <button class="tab" data-view="countryView" type="button">Plan</button>
       <button class="tab" data-view="notesView" type="button">Notes</button>
-      <button class="tab" data-view="shoppingView" type="button">Shopping</button>
       <button class="tab" data-view="visitView" type="button">Visit</button>
     </nav>
   </div>
@@ -233,14 +192,15 @@
         <button id="saveKeyBtn" class="primary-btn" type="button">Save & test</button>
         <div id="connectionResult" class="connection-result" aria-live="polite"></div>
       </section>
-      <small id="appVersion" data-version="v1.10" style="display:block;font-size:10px;line-height:1.5;font-weight:400;color:var(--muted,#888);text-align:right;margin:10px 0 0">v1.10</small>
+      <small id="appVersion" data-version="v1.11" style="display:block;font-size:10px;line-height:1.5;font-weight:400;color:var(--muted,#888);text-align:right;margin:10px 0 0">v1.11</small>
     </form>
   </dialog>
 
   <script src="tab-gesture-guard.js?v=3"></script>
   <script src="travel-api-transport.js?v=4"></script>
   <script src="backend-auth-recovery.js?v=1" data-backend-url="https://script.google.com/macros/s/AKfycbxeJRgEegJlc7kmtstRJtF0X-b4-0QBk-9dqBpCooDOs4NfPomi4_Kptb0CDSIAqqDw/exec" data-insert-after="connectionResult" data-retry-button="saveKeyBtn" data-app-label="Lexi Travel"></script>
-  <script src="app.js?v=8"></script>
+  <script src="app.js?v=9"></script>
+  <script src="notebook-host.js?v=1"></script>
   <script src="today-button.js?v=1"></script>
   <script src="country-fast.js?v=6"></script>
   <script src="calendar-fixes.js?v=20"></script>
@@ -250,16 +210,6 @@
   <script src="calendar-flight-authority.js?v=2"></script>
   <script src="calendar-ui-tweaks.js?v=8"></script>
   <script src="calendar-resume-refresh.js?v=6"></script>
-  <script src="notes-ui.js?v=13"></script>
-  <script src="notes-reorder.js?v=7"></script>
-  <script src="notes-readonly.js?v=3"></script>
-  <script src="notes-enhancements.js?v=2"></script>
-  <script src="notes-icon-choice.js?v=2"></script>
-  <script src="notes-pane-fixes.js?v=4"></script>
-  <script src="notes-rich.js?v=6"></script>
-  <script src="notes-plain-tools.js?v=3"></script>
-  <script src="notes-sync.js?v=9"></script>
-  <script src="shopping-list.js?v=19"></script>
   <script src="visit-list.js?v=12"></script>
   <script src="plan-ui.js?v=11"></script>
   <script src="plan-next-move.js?v=8"></script>

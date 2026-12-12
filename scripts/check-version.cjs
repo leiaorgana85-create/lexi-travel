@@ -11,6 +11,12 @@ assert.equal((html.match(/id="appVersion"/g)||[]).length,1,'Exactly one visible 
 assert(html.includes('data-version="'+release.version+'"'),'Visible version mismatch');
 assert(worker.includes('// App version: '+release.version),'Worker version mismatch');
 const files=[[release.html,release.url],[release.worker,new URL('sw.js',release.url).href]];
+if(release.repository.endsWith('/lexi-travel')&&fs.existsSync('notebook/index.html')) {
+  const notebook=fs.readFileSync('notebook/index.html','utf8');
+  files.push(['notebook/index.html',new URL('notebook/index.html',release.url).href]);
+  for(const match of notebook.matchAll(/(?:src|href)="([^"?]+\.(?:js|css))\?[^\"]+"/g)) { const path='notebook/'+match[1];files.push([path,new URL(path,release.url).href]); }
+  for(const path of ['notebook-host.js','notebook-host.css'])files.push([path,new URL(path,release.url).href]);
+}
 if(release.repository.endsWith('/lexi-spend'))files.push(['v2/app.js',new URL('app.js',release.url).href]);
 if(process.argv.includes('--live'))(async()=>{
  for(const [file,url]of files){

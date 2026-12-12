@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-build="2026-12-12.native-notes" data-app-version="v1.12">
+<html lang="en" data-build="2026-12-12.notes-header-gestures" data-app-version="v1.13">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -25,14 +25,15 @@
   <link rel="stylesheet" href="theme.css?v=1">
   <link rel="stylesheet" href="ui-system.css?v=3">
   <link rel="stylesheet" href="compact-select.css?v=1">
-  <link rel="stylesheet" href="notebook-host.css?v=2">
-  <link rel="stylesheet" href="notebook/native.css?v=1">
+  <link rel="stylesheet" href="notebook-host.css?v=3">
+  <link rel="stylesheet" href="notebook/native.css?v=2">
 </head>
 <body>
   <div class="app-shell">
     <header class="topbar">
       <h1 class="app-title">Lexi Travel ✈︎</h1>
       <div class="topbar-actions" style="display:flex;align-items:center;gap:0">
+        <div id="notebookHeaderActions" class="notebook-header-actions"><span id="syncStatus" role="status" aria-live="polite"></span><button id="refreshBtn" class="icon-btn" type="button" aria-label="Refresh notes" title="Refresh notes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button></div>
         <button id="todayBtn" class="icon-btn" type="button" aria-label="Go to today" title="Today" style="color:var(--blue)">
           <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true" style="display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round">
             <path d="M7 3v3M17 3v3M4.5 8.5h15M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/>
@@ -72,15 +73,10 @@
       <section id="notesView" class="view" aria-label="Notes">
   <div class="notebook-surface">
     <header id="topbar" class="notebook-topbar">
-      <div class="brand-row">
-        <h1 class="brand-title"><svg class="brand-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8.5 8h7M8.5 12h7M8.5 16h5"/></svg><span>Notes</span></h1>
-        
-        <button id="refreshBtn" class="icon-btn ghost" type="button" aria-label="Refresh" title="Refresh"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button>
-      </div>
-      <label class="search-wrap" aria-label="Search all notes">
+      <label class="search-wrap" aria-label="Search notes">
         <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
-        <input id="searchInput" type="search" placeholder="Search all notes" autocomplete="off" spellcheck="false"><button id="clearSearchBtn" class="clear-search" type="button" aria-label="Clear search" hidden>×</button>
-      </label><div id="syncStatus" class="status" aria-live="polite"></div>
+        <input id="searchInput" type="search" aria-label="Search notes" autocomplete="off" spellcheck="false"><button id="clearSearchBtn" class="clear-search" type="button" aria-label="Clear search" hidden>×</button>
+      </label>
     </header>
     <div class="notebook-content">
       <section id="connectView" class="card connect-card" hidden><h2>Notes unavailable</h2><p id="connectError" class="error-text" aria-live="polite"></p><button id="connectBtn" class="primary-btn" type="button">Retry</button></section>
@@ -220,7 +216,7 @@
         <button id="saveKeyBtn" class="primary-btn" type="button">Save & test</button>
         <div id="connectionResult" class="connection-result" aria-live="polite"></div>
       </section>
-      <small id="appVersion" data-version="v1.12" style="display:block;font-size:10px;line-height:1.5;font-weight:400;color:var(--muted,#888);text-align:right;margin:10px 0 0">v1.12</small>
+      <small id="appVersion" data-version="v1.13" style="display:block;font-size:10px;line-height:1.5;font-weight:400;color:var(--muted,#888);text-align:right;margin:10px 0 0">v1.13</small>
     </form>
   </dialog>
 
@@ -230,11 +226,11 @@
   <script src="app.js?v=9"></script>
   <script src="notebook/write-transport.js?v=3"></script>
   <script src="notebook/sync-guard.js?v=5"></script>
-  <script src="notebook/linked-note.js?v=2"></script>
-  <script src="notebook/app.js?v=14"></script>
+  <script src="notebook/linked-note.js?v=3"></script>
+  <script src="notebook/app.js?v=15"></script>
   <script src="notebook/list-position.js?v=3"></script>
-  <script src="notebook/ui-fixes.js?v=2"></script>
-  <script src="notebook/gestures.js?v=3"></script>
+  <script src="notebook/ui-fixes.js?v=3"></script>
+  <script src="notebook/gestures.js?v=4"></script>
   <script src="notebook-host.js?v=2"></script>
   <script src="today-button.js?v=1"></script>
   <script src="country-fast.js?v=6"></script>

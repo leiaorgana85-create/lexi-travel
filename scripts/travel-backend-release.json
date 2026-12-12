@@ -1,0 +1,17 @@
+{
+  "version": 25,
+  "baseline": {
+    "Code": "e834084b8db73ace5e81cdeb2854b7563101136afde60c84d1f13b6327d64826",
+    "NotesSync": "4ec95a4b4b0f4ee568a6869365edb0b984393f0dd95bd8cd8a092fec56f3f471",
+    "CalendarSync": "3be0e35a79ab33ca427f07a3e8fb6dcc19594344801bfcc76ce03eaa72b052ba",
+    "PlanSync": "331f43c4df0c675ebaf70fa9492022a0fa2e7b4141f44fd7601482327c09a4b7",
+    "FlightLegs": "66c8e1314a5014ecc5aec219be1c16815e1953a5c2330a3c42bc56ce556a352f",
+    "FlightHardening": "a2e8982e494c11721ee928043f85e4de643ebab3cf7108928647d709e359b5a0",
+    "VisitList": "9f5c0ba4c68347fd99153f4c974ceaaeff369e9127aade206c1735353a1e3fcc",
+    "appsscript": "4533f63dd98a293df08fc86c2437ec96e8f44066955841c2c0ad460369298d9d"
+  },
+  "patched": {
+    "Code": "f25936eebfc8cfa201babeeec026ceb5fa59d804a1ac1fe693fbc6ac2ac22f6e",
+    "NotesSync": "c693a78c817dcc998dd6b9193a491b9477a9e6fbfb3df880b7853ce7d8693675"
+  }
+}

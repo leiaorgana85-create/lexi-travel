@@ -237,7 +237,7 @@ setTimeout(() => {
             ? `${used}/${calendarLimit} · ${calendarRemaining} left`
             : `${used}/${calendarLimit} · ${Math.abs(calendarRemaining)} over`;
         } else {
-          calendarLine.textContent = `${used} days · no limit set`;
+          calendarLine.textContent = `${used} ${used === 1 ? 'day' : 'days'} · no limit set`;
         }
         total.append(calendarLine);
 

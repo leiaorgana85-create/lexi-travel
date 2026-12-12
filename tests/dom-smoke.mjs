@@ -99,6 +99,18 @@ await wait(50);
 const grouped=[...win.document.querySelector('#countryList').children];
 const headings=grouped.filter(el=>el.classList.contains('country-year-heading'));
 assert.deepEqual(headings.map(el=>el.textContent),[String(year),String(futureYear)]);
+assert(headings.every(el=>!el.style.fontSize),'Year heading must use the shared CSS size');
+const countryCSS=fs.readFileSync(root+'ui-system.css','utf8');
+const cssRule=selector=>{const i=countryCSS.indexOf(selector+' {');assert(i>=0,selector);return countryCSS.slice(i,countryCSS.indexOf('}',i));};
+const headingRule=cssRule('#countryView .country-year-heading');
+const dividerRule=cssRule('#countryView .country-year-heading:not(:first-child)');
+const cardRule=cssRule('#countryView .country-card.country-days-card');
+const nameRule=cssRule('#countryView .country-days-card .country-name');
+const totalRule=cssRule('#countryView .country-days-total');
+for(const rule of [headingRule,nameRule,totalRule])assert(rule.includes('font-size: var(--ui-text-secondary)'));
+assert(cardRule.includes('border: 0;')&&!cardRule.includes('border-bottom:'),'No separators between country rows');
+assert(dividerRule.includes('border-top: 1px solid var(--line)'),'Divider only before later years');
+
 const split=grouped.indexOf(headings[1]);
 const first=grouped.slice(1,split).map(el=>el.textContent).join(' ');
 const second=grouped.slice(split+1).map(el=>el.textContent).join(' ');

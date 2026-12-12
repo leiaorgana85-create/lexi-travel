@@ -182,10 +182,11 @@ setTimeout(() => {
     for (const location of appData.locations || []) {
       const name = String(location.Country || '').trim();
       if (name && !byName.has(countryKey(name))) {
-        byName.set(countryKey(name), { Country: name, Enabled: false });
+        byName.set(countryKey(name), { Country: name });
       }
     }
     const entries = [...byName.values()]
+      .filter(country => String(country.Enabled).trim().toUpperCase() !== 'FALSE')
       .map(country => ({ country, allDates: allCountryDates(country) }))
       .sort((a, b) => a.country.Country.localeCompare(b.country.Country));
     list.innerHTML = '';

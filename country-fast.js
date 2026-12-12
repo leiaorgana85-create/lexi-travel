@@ -127,7 +127,7 @@ setTimeout(() => {
 
     const code = String(country.Code || '').trim().toUpperCase();
     for (const override of appData.dayOverrides || []) {
-      if (String(override['Country Code'] || '').trim().toUpperCase() !== code) continue;
+      if (!code || String(override['Country Code'] || '').trim().toUpperCase() !== code) continue;
       const key = normalizeDateString(override.Date);
       if (!key) continue;
 
@@ -155,59 +155,58 @@ setTimeout(() => {
     return peak;
   }
 
-  function countryStayRanges(country, year) {
-    const yearStart = `${year}-01-01`;
-    const yearEnd = `${year}-12-31`;
-    const countryName = String(country.Country || '').trim().toLowerCase();
-    const rawRanges = [];
-
-    for (const location of appData.locations || []) {
-      if (String(location.Country || '').trim().toLowerCase() !== countryName) continue;
-      const start = normalizeDateString(location['Start Date']);
-      const end = normalizeDateString(location['End Date']) || start;
-      if (!start || !end || end < yearStart || start > yearEnd) continue;
-      rawRanges.push({ start, end });
-    }
-
-    rawRanges.sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
-    const merged = [];
-
-    for (const range of rawRanges) {
-      const last = merged[merged.length - 1];
-      if (!last || range.start > addDaysKey(last.end, 1)) {
-        merged.push({ ...range });
-      } else if (range.end > last.end) {
-        last.end = range.end;
+  // Derive the displayed ranges from the same counted dates as the total.
+  // This clips at the year boundary and includes/excludes day overrides.
+  function countryStayRanges(yearDates) {
+    const ranges = [];
+    for (const key of yearDates) {
+      const last = ranges[ranges.length - 1];
+      if (last && key === addDaysKey(last.end, 1)) {
+        last.end = key;
+        last.days += 1;
+      } else {
+        ranges.push({ start: key, end: key, days: 1 });
       }
     }
-
-    return merged;
+    return ranges;
   }
 
   function renderCountryDaysEnhanced(countries) {
-    const currentYear = new Date().getFullYear();
-    const enabledCountries = (countries || []).filter(country => enabled(country.Enabled));
-    const datesByCountry = new Map(
-      enabledCountries.map(country => [country, allCountryDates(country)])
-    );
-    const years = [...new Set([
-      currentYear,
-      ...[...datesByCountry.values()]
-        .flatMap(dates => dates.map(key => Number(key.slice(0, 4))))
-        .filter(year => Number.isInteger(year) && year >= currentYear)
-    ])].sort((a, b) => a - b);
+    const currentYear = new Date().getUTCFullYear();
+    const years = [currentYear, currentYear + 1];
+    const countryKey = name => String(name || '').trim().toLowerCase();
+    const byName = new Map();
+    for (const country of countries || []) {
+      if (countryKey(country.Country)) byName.set(countryKey(country.Country), country);
+    }
+    for (const location of appData.locations || []) {
+      const name = String(location.Country || '').trim();
+      if (name && !byName.has(countryKey(name))) {
+        byName.set(countryKey(name), { Country: name, Enabled: false });
+      }
+    }
+    const entries = [...byName.values()]
+      .map(country => ({ country, allDates: allCountryDates(country) }))
+      .sort((a, b) => a.country.Country.localeCompare(b.country.Country));
     list.innerHTML = '';
 
     for (const year of years) {
-      for (const country of enabledCountries) {
-        const allDates = datesByCountry.get(country);
+      const heading = document.createElement('h4');
+      heading.className = 'country-year-heading';
+      heading.textContent = String(year);
+      heading.style.cssText = 'margin:8px 2px 2px;font-size:14px;font-weight:750';
+      list.append(heading);
+
+      let shown = 0;
+      for (const { country, allDates } of entries) {
         const yearDates = allDates.filter(key => key.startsWith(`${year}-`));
-        const ranges = countryStayRanges(country, year);
-        if (year > currentYear && !yearDates.length && !ranges.length) continue;
+        if (!yearDates.length && !enabled(country.Enabled)) continue;
+        const ranges = countryStayRanges(yearDates);
         const used = yearDates.length;
-        const calendarLimit = Number(country['Calendar Year Limit'] || 0);
+        const calendarLimit = enabled(country.Enabled) ? Number(country['Calendar Year Limit'] || 0) : 0;
+        shown += 1;
         const calendarRemaining = calendarLimit ? calendarLimit - used : null;
-        const rollingLimit = Number(country['Rolling 12 Limit'] || 0);
+        const rollingLimit = enabled(country.Enabled) ? Number(country['Rolling 12 Limit'] || 0) : 0;
         const rollingUsed = rollingLimit ? rolling12Peak(allDates) : null;
         const over = Boolean(
           (calendarLimit && used > calendarLimit) ||
@@ -238,13 +237,13 @@ setTimeout(() => {
             ? `${used}/${calendarLimit} · ${calendarRemaining} left`
             : `${used}/${calendarLimit} · ${Math.abs(calendarRemaining)} over`;
         } else {
-          calendarLine.textContent = `${used} days`;
+          calendarLine.textContent = `${used} days · no limit set`;
         }
         total.append(calendarLine);
 
         if (rollingLimit) {
           const rollingLine = document.createElement('div');
-          rollingLine.className = 'country-code';
+          rollingLine.className = 'country-rolling-limit';
           rollingLine.textContent = `Rolling 12m peak ${rollingUsed}/${rollingLimit}`;
           total.append(rollingLine);
         }
@@ -264,16 +263,10 @@ setTimeout(() => {
           for (const range of ranges) {
             const row = document.createElement('div');
             row.className = 'country-stay-row';
-            const rangeDaysThisYear = yearDates.filter(key => key >= range.start && key <= range.end).length;
-            const crossesYear = !range.start.startsWith(`${year}-`) || !range.end.startsWith(`${year}-`);
-
-            if (range.start === range.end) {
-              row.textContent = `${formatStayDate(range.start)} · ${rangeDaysThisYear} day`;
-            } else if (crossesYear) {
-              row.textContent = `${formatStayDate(range.start)}–${formatStayDate(range.end)} · ${rangeDaysThisYear} days in ${year}`;
-            } else {
-              row.textContent = `${formatStayDate(range.start)}–${formatStayDate(range.end)} · ${rangeDaysThisYear} days`;
-            }
+            const label = range.start === range.end
+              ? formatStayDate(range.start)
+              : `${formatStayDate(range.start)}–${formatStayDate(range.end)}`;
+            row.textContent = `${label} · ${range.days} ${range.days === 1 ? 'day' : 'days'}`;
             stays.append(row);
           }
         }
@@ -288,6 +281,12 @@ setTimeout(() => {
 
         list.append(card);
       }
+      if (!shown) {
+        const empty = document.createElement('div');
+        empty.className = 'country-stay-row empty';
+        empty.textContent = 'No recorded or planned stays';
+        list.append(empty);
+      }
     }
 
     requestAnimationFrame(() => {
@@ -297,7 +296,7 @@ setTimeout(() => {
   }
 
   renderCountries = renderCountryDaysEnhanced;
-  if (Array.isArray(appData.countries) && appData.countries.length) {
+  if (Array.isArray(appData.countries) && (appData.countries.length || appData.locations?.length)) {
     renderCountryDaysEnhanced(appData.countries);
   }
 }, 0);

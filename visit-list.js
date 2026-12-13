@@ -113,21 +113,55 @@
     row.append(cb,content,controls);const shell=el('div','visit-row-shell');shell.dataset.rowId=item.id;const del=action('Delete',()=>removeItem(state.items.find(i=>i.id===item.id)),'visit-row-delete');del.setAttribute('aria-label','Delete '+item.place);shell.append(del,row);shell.classList.toggle('revealed',revealedId===item.id);return shell;
   }
   function selected(target){return Boolean((target?.matches('input,textarea')&&target.selectionStart!==target.selectionEnd)||window.getSelection?.()?.toString())}
+  const SWIPE_WIDTH=76,SWIPE_LOCK=10,SWIPE_COMMIT=30;
+  function resetRowDrag(s){
+    if(!s?.row)return;
+    s.row.classList.remove('dragging');
+    s.row.querySelector('.visit-record')?.style.removeProperty('transform');
+  }
+  function cancelTouch(){resetRowDrag(touch);touch=null}
   visitView.addEventListener('touchstart',e=>{
-    touch=null;blockClickUntil=0;if(e.touches.length!==1)return;
+    cancelTouch();blockClickUntil=0;if(e.touches.length!==1)return;
     const target=e.target?.closest?e.target:e.target?.parentElement,t=e.touches[0];if(!target)return;
     const editing=!editor.hidden,row=target.closest('.visit-row-shell');
     if(!editing&&(!row||target.closest('select,input,a,.lexi-select-button,.visit-row-delete')))return;
     if(editing&&target.closest('select,input[type=date]'))return;
-    touch={id:t.identifier,x:t.clientX,y:t.clientY,start:Date.now(),editing,rowId:row?.dataset.rowId,target,hadSelection:selected(target)};
+    touch={id:t.identifier,x:t.clientX,y:t.clientY,start:Date.now(),editing,row,rowId:row?.dataset.rowId,target,hadSelection:selected(target),axis:'',offset:row?.classList.contains('revealed')?-SWIPE_WIDTH:0};
   },{passive:true,capture:true});
-  visitView.addEventListener('touchmove',e=>{if(e.touches.length!==1)touch=null},{passive:true,capture:true});
-  visitView.addEventListener('touchcancel',()=>{touch=null},{passive:true,capture:true});
+  visitView.addEventListener('touchmove',e=>{
+    const s=touch;if(!s)return;
+    if(e.touches.length!==1){cancelTouch();return}
+    if(s.editing)return; // Editor Back keeps its existing quick-flick rules.
+    const t=Array.from(e.touches).find(t=>t.identifier===s.id);
+    if(!t||!s.row?.isConnected||!editor.hidden){cancelTouch();return}
+    const dx=t.clientX-s.x,dy=t.clientY-s.y;
+    if(!s.axis){
+      if(Math.abs(dy)>=SWIPE_LOCK&&Math.abs(dy)>=Math.abs(dx)){s.axis='vertical';return}
+      if(Math.abs(dx)<SWIPE_LOCK||Math.abs(dx)<=Math.abs(dy)*1.5)return;
+      if(s.hadSelection||selected(s.target)){s.axis='vertical';return}
+      s.axis='horizontal';
+      if(revealedId&&revealedId!==s.rowId)closeReveal();
+      s.row.classList.add('dragging');
+    }
+    if(s.axis!=='horizontal')return;
+    if(e.cancelable)e.preventDefault();
+    s.row.querySelector('.visit-record').style.transform='translateX('+Math.max(-SWIPE_WIDTH,Math.min(0,s.offset+dx))+'px)';
+  },{passive:false,capture:true});
+  visitView.addEventListener('touchcancel',cancelTouch,{passive:true,capture:true});
   visitView.addEventListener('touchend',e=>{
-    const s=touch;touch=null;if(!s)return;const t=Array.from(e.changedTouches).find(t=>t.identifier===s.id);if(!t)return;
-    const dx=t.clientX-s.x,dy=t.clientY-s.y;if(Math.abs(dx)<60||Math.abs(dy)>=Math.abs(dx)/2||Date.now()-s.start>400||s.hadSelection||selected(s.target))return;
-    if(s.editing&&dx>0&&!editor.hidden){if(e.cancelable)e.preventDefault();e.stopPropagation();blockClickUntil=Date.now()+350;leaveEditor()}
-    else if(!s.editing&&editor.hidden&&s.rowId){if(e.cancelable)e.preventDefault();e.stopPropagation();blockClickUntil=Date.now()+350;dx<0?reveal(s.rowId):closeReveal()}
+    const s=touch;touch=null;if(!s)return;const t=Array.from(e.changedTouches).find(t=>t.identifier===s.id);
+    if(!t){resetRowDrag(s);return}
+    const dx=t.clientX-s.x,dy=t.clientY-s.y;
+    if(s.editing){
+      if(dx<60||Math.abs(dy)>=Math.abs(dx)/2||Date.now()-s.start>400||s.hadSelection||selected(s.target)||editor.hidden)return;
+      if(e.cancelable)e.preventDefault();e.stopPropagation();blockClickUntil=Date.now()+350;leaveEditor();return;
+    }
+    if(s.axis!=='horizontal'||!s.row?.isConnected||!editor.hidden){resetRowDrag(s);return}
+    if(e.cancelable)e.preventDefault();e.stopPropagation();blockClickUntil=Date.now()+350;
+    // No duration limit: settle based on distance, not velocity.
+    const open=s.offset===0?dx<=-SWIPE_COMMIT:dx<SWIPE_COMMIT;
+    if(open)reveal(s.rowId);else closeReveal();
+    resetRowDrag(s);
   },{passive:false,capture:true});
   document.addEventListener('pointerdown',()=>{blockClickUntil=0},{passive:true,capture:true});
   document.addEventListener('click',e=>{if(e.isTrusted&&Date.now()<blockClickUntil&&visitView.contains(e.target)){e.preventDefault();e.stopImmediatePropagation();return}if(revealedId&&!e.target.closest?.('.visit-row-delete'))closeReveal()},true);
@@ -135,7 +169,7 @@
     if(!visitView.classList.contains('active'))return;
     const today=dateKey(),signature=JSON.stringify([today,state.items]);
     if(signature===renderedSignature&&visitBody.childElementCount)return;
-    renderedSignature=signature;visitBody.innerHTML='';
+    cancelTouch();renderedSignature=signature;visitBody.innerHTML='';
     if(!state.items.length){showMessage('No places yet. Tap + Add place.');return}
     const order=['Today','Upcoming','Unscheduled','Visited'];
     for(const name of order){

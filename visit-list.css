@@ -88,7 +88,8 @@
 #visitView .visit-row-shell .visit-planned-today{background:color-mix(in srgb,var(--blue) 12%,var(--surface))}
 #visitView .visit-row-shell .visit-planned-tomorrow{background:color-mix(in srgb,#7ca883 16%,var(--surface))}
 #visitView .visit-row-delete{position:absolute;inset:0 0 0 auto;width:76px;border:0;background:var(--danger);color:white;visibility:hidden;font:inherit;cursor:pointer}
-#visitView .visit-row-shell.revealed .visit-row-delete{visibility:visible}
+#visitView .visit-row-shell.revealed .visit-row-delete,#visitView .visit-row-shell.dragging .visit-row-delete{visibility:visible}
+#visitView .visit-row-shell.dragging .visit-record{transition:none;user-select:none;-webkit-user-select:none}
 #visitView .visit-row-shell.revealed .visit-record{transform:translateX(-76px)}
 #visitView .visit-editor{touch-action:pan-y pinch-zoom}
 #visitView #visitListBody[hidden]{display:none!important}

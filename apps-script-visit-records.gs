@@ -1,8 +1,9 @@
 // Visit records v2. Existing VISIT_LIST is the only durable source.
 function visitRecordSchema_(sheet){
-  const expected=['Place','Area','Purpose','Approx. price (THB; USD)','Source','Visited','Planned Date','ID','Deleted'];
-  const got=sheet.getRange(1,1,1,9).getDisplayValues()[0];
-  if(expected.some((h,i)=>got[i]!==h))throw Error('Visit record schema unavailable');
+  const legacy=['Place','Area','Purpose','Approx. price (THB; USD)','Source','Visited','Planned Date','ID','Deleted'],compact=['Place','Purpose','Source','Visited','Planned Date','ID','Deleted'];
+  const got=sheet.getRange(1,1,1,sheet.getLastColumn()).getDisplayValues()[0];
+  if(![legacy,compact].some(expected=>got.length===expected.length&&expected.every((h,i)=>got[i]===h)))throw Error('Visit record schema unavailable');
+  return {width:got.length,place:0,purpose:got.indexOf('Purpose'),source:got.indexOf('Source'),visited:got.indexOf('Visited'),date:got.indexOf('Planned Date'),id:got.indexOf('ID'),deleted:got.indexOf('Deleted'),area:got.indexOf('Area'),price:got.indexOf('Approx. price (THB; USD)')};
 }
 function visitRecordDate_(value){
   const s=String(value==null?'':value).trim();
@@ -23,28 +24,28 @@ function visitRecordId_(value){
   return id;
 }
 function visitRecordRows_(sheet){
-  visitRecordSchema_(sheet);
+  const c=visitRecordSchema_(sheet);
   const last=sheet.getLastRow();
   if(last<2)return [];
-  const rows=sheet.getRange(2,1,last-1,9).getValues();
+  const rows=sheet.getRange(2,1,last-1,c.width).getValues();
   const seen=new Set();
   for(let i=0;i<rows.length;i++){
     const row=rows[i],place=String(row[0]||'').trim();
-    let id=String(row[7]||'').trim();
-    if(!id&&place&&!noteBool_(row[8])){
-      id='visit-'+Utilities.getUuid();sheet.getRange(i+2,8).setValue(id);row[7]=id;
+    let id=String(row[c.id]||'').trim();
+    if(!id&&place&&!noteBool_(row[c.deleted])){
+      id='visit-'+Utilities.getUuid();sheet.getRange(i+2,c.id+1).setValue(id);row[c.id]=id;
     }
     if(id){visitRecordId_(id);if(seen.has(id))throw Error('Duplicate visit ID');seen.add(id);}
   }
   return rows;
 }
-function visitRecordItem_(row){
-  return {id:String(row[7]||''),place:String(row[0]||''),area:String(row[1]||''),purpose:String(row[2]||''),price:String(row[3]||''),source:String(row[4]||''),visited:noteBool_(row[5]),plannedDate:visitRecordReadDate_(row[6])};
+function visitRecordItem_(row,c){
+  return {id:String(row[c.id]||''),place:String(row[0]||''),purpose:String(row[c.purpose]||''),source:String(row[c.source]||''),visited:noteBool_(row[c.visited]),plannedDate:visitRecordReadDate_(row[c.date])};
 }
 function visitRecordList_(){
   return travelWriteLock_(function(){
-    const sheet=visitSheet_(),rows=visitRecordRows_(sheet);
-    return {ok:true,version:2,items:rows.filter(r=>String(r[0]||'').trim()&&r[7]&&!noteBool_(r[8])).map(visitRecordItem_)};
+    const sheet=visitSheet_(),c=visitRecordSchema_(sheet),rows=visitRecordRows_(sheet);
+    return {ok:true,version:2,items:rows.filter(r=>String(r[0]||'').trim()&&r[c.id]&&!noteBool_(r[c.deleted])).map(r=>visitRecordItem_(r,c))};
   });
 }
 function visitRecordText_(value){
@@ -57,25 +58,28 @@ function visitRecordUpsert_(p){
     const id=visitRecordId_(p.id),place=String(p.place||'').trim();
     if(!place)throw Error('Place required');
     const date=visitRecordDate_(p.plannedDate);
-    const sheet=visitSheet_(),rows=visitRecordRows_(sheet),i=rows.findIndex(r=>String(r[7])===id);
-    if(i>=0&&noteBool_(rows[i][8]))throw Error('Visit was deleted');
+    const sheet=visitSheet_(),c=visitRecordSchema_(sheet),rows=visitRecordRows_(sheet),i=rows.findIndex(r=>String(r[c.id])===id);
+    if(i>=0&&noteBool_(rows[i][c.deleted]))throw Error('Visit was deleted');
     if(i<0&&String(p.create)!=='true')throw Error('Visit no longer exists');
-    const values=[visitRecordText_(place),visitRecordText_(p.area),visitRecordText_(p.purpose),visitRecordText_(p.price),visitRecordText_(p.source),noteBool_(p.visited),date,id,false];
+    const values=Array(c.width).fill('');
+    values[0]=visitRecordText_(place);values[c.purpose]=visitRecordText_(p.purpose);values[c.source]=visitRecordText_(p.source);values[c.visited]=noteBool_(p.visited);values[c.date]=date;values[c.id]=id;values[c.deleted]=false;
+    if(c.area>=0)values[c.area]=p.area===undefined?(rows[i]?.[c.area]||''):visitRecordText_(p.area);
+    if(c.price>=0)values[c.price]=p.price===undefined?(rows[i]?.[c.price]||''):visitRecordText_(p.price);
     const target=i>=0?i+2:Math.max(2,sheet.getLastRow()+1);
     if(target>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),1);
-    sheet.getRange(target,7).setNumberFormat('@');
-    sheet.getRange(target,1,1,9).setValues([values]);SpreadsheetApp.flush();
+    sheet.getRange(target,c.date+1).setNumberFormat('@');
+    sheet.getRange(target,1,1,c.width).setValues([values]);SpreadsheetApp.flush();
     return {ok:true,id};
   });
 }
 function visitRecordDelete_(p){
   return travelWriteLock_(function(){
-    const id=visitRecordId_(p.id),sheet=visitSheet_(),rows=visitRecordRows_(sheet),i=rows.findIndex(r=>String(r[7])===id);
-    if(i>=0)sheet.getRange(i+2,9).setValue(true);
+    const id=visitRecordId_(p.id),sheet=visitSheet_(),c=visitRecordSchema_(sheet),rows=visitRecordRows_(sheet),i=rows.findIndex(r=>String(r[c.id])===id);
+    if(i>=0)sheet.getRange(i+2,c.deleted+1).setValue(true);
     else{
       const target=Math.max(2,sheet.getLastRow()+1);
       if(target>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),1);
-      sheet.getRange(target,8,1,2).setValues([[id,true]]);
+      sheet.getRange(target,c.id+1,1,2).setValues([[id,true]]);
     }
     SpreadsheetApp.flush();return {ok:true,id,deleted:true};
   });

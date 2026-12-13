@@ -20,24 +20,14 @@ function doPost(e) {
       .trim()
       .toLowerCase();
 
-    if (action === 'notecapabilities') {
-      return json_({ ok: true, noteWrite: true, noteOrder: true, version: 3 });
+    if (action === 'ping' || action === 'data') return doGet(e);
+
+    if (/^notes(?:list|get|search|ping|upsert|pin|delete)$/.test(action)) {
+      return json_(travelNotebookDispatch_(action, e.parameter || {}, 'POST'));
     }
 
-    if (action === 'noteupsert') {
-      return json_(noteUpsert_(e.parameter || {}));
-    }
-
-    if (action === 'notepin') {
-      return json_(notePin_(e.parameter || {}));
-    }
-
-    if (action === 'noteorder') {
-      return json_(noteOrder_(e.parameter || {}));
-    }
-
-    if (action === 'notedelete') {
-      return json_(noteDelete_(e.parameter || {}));
+    if (/^note(?:capabilities|upsert|pin|order|delete)$/.test(action)) {
+      return json_({ ok: false, error: 'Legacy note editor retired' });
     }
 
     if (action === 'eventcapabilities') {
@@ -68,36 +58,18 @@ function doPost(e) {
       return json_(planDelete_(e.parameter || {}));
     }
 
-    if (action === 'shoppingcapabilities') {
-      return json_({ ok: true, shoppingWrite: true, version: 4 });
+    if (action === 'visitrecordlist') {
+      return json_(visitRecordList_());
     }
-
-    if (action === 'shoppinglist') {
-      return json_(shoppingList_());
+    if (action === 'visitrecordupsert') {
+      return json_(visitRecordUpsert_(e.parameter || {}));
     }
-
-    if (action === 'shoppingsetbought') {
-      return json_(shoppingSetBought_(e.parameter || {}));
-    }
-
-    if (action === 'shoppingupsert') {
-      return json_(shoppingUpsert_(e.parameter || {}));
-    }
-
-    if (action === 'shoppingdelete') {
-      return json_(shoppingDelete_(e.parameter || {}));
+    if (action === 'visitrecorddelete') {
+      return json_(visitRecordDelete_(e.parameter || {}));
     }
 
     if (action === 'visitcapabilities') {
       return json_({ ok: true, visitWrite: true, version: 1 });
-    }
-
-    if (action === 'visitlist') {
-      return json_(visitList_());
-    }
-
-    if (action === 'visitsetvisited') {
-      return json_(visitSetVisited_(e.parameter || {}));
     }
 
     return json_({ ok: false, error: 'Unknown write action' });
@@ -140,14 +112,192 @@ function noteBool_(value) {
   return value === true || String(value || '').trim().toLowerCase() === 'true';
 }
 
-function noteWriteLock_(fn) {
+function travelWriteLock_(fn, refresh = false) {
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
     return fn();
   } finally {
-    lock.releaseLock();
+    try {
+      // Full audit is opt-in for maintenance only, never a normal app request.
+      if (refresh) travelRefreshFreeTextChecks_();
+    } catch (error) {
+      console.error('Free-text CHECKS refresh failed: ' + String(error.message || error));
+    } finally {
+      lock.releaseLock();
+    }
   }
+}
+
+// Sheet calendar dates are not the script project's local dates. Only a blank
+// spreadsheet timezone falls back to GMT; airport zones must remain explicit.
+function travelSheetTz_(book = SpreadsheetApp.getActiveSpreadsheet()) {
+  if (!book) throw Error('Missing spreadsheet for timezone');
+  return String(book.getSpreadsheetTimeZone() || '').trim() || 'Etc/GMT';
+}
+function travelFormatDate_(date, pattern, explicitZone) {
+  const zone = explicitZone === undefined ? travelSheetTz_() : String(explicitZone || '').trim();
+  if (!zone) throw Error('Missing explicit timezone');
+  return Utilities.formatDate(date, zone, pattern);
+}
+
+function noteWriteLock_(fn) {
+  return travelWriteLock_(fn);
+}
+
+// Convert a validated YYYY-MM-DD into a Google Sheets date serial without
+// involving the Apps Script project timezone. 1970-01-01 is serial 25569.
+function travelSheetDateSerial_(value) {
+  const text = String(value || '').trim();
+  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const utc = Date.UTC(year, month - 1, day);
+  const date = new Date(utc);
+
+  if (date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day) {
+    return null;
+  }
+
+  return utc / 86400000 + 25569;
+}
+
+// Sheets interprets a leading formula marker or apostrophe as input syntax.
+// A single protective apostrophe is consumed by Sheets, not part of the stored text.
+function travelLiteralText_(value) {
+  const text = String(value == null ? '' : value);
+  return /^[=+\-@']/.test(text) ? "'" + text : text;
+}
+
+// Format free-text cells before sending values to Sheets, even on newly allocated rows.
+// Never include date/time/month/checkbox columns in this helper.
+function travelSetFreeTextFormats_(sheet, row, columns) {
+  const sorted = [...new Set(columns)].sort((a,b)=>a-b);
+  for (let i=0; i<sorted.length;) {
+    const first=sorted[i]; let last=first; i++;
+    while(i<sorted.length && sorted[i]===last+1) last=sorted[i++];
+    sheet.getRange(row,first,1,last-first+1).setNumberFormat('@');
+  }
+}
+function travelSetEventTextFormats_(sheet,row) {
+  travelSetFreeTextFormats_(sheet,row,[3,6,7,8]);
+}
+// Read back the format of only the written row, before sorting/moving it.
+// Never clear an existing failure or advance the full-scan timestamp here.
+function travelVerifyFreeTextFormats_(sheet,row,columns) {
+  try {
+    const first=Math.min(...columns), last=Math.max(...columns);
+    const formats=sheet.getRange(row,first,1,last-first+1).getNumberFormats()[0];
+    if(columns.some(c=>formats[c-first]!=='@')) throw Error('Written free-text format is not @');
+  } catch(error) {
+    // This is not a fresh full-scan count; retain the previous scan timestamp.
+    const checks=sheet.getParent().getSheetByName('CHECKS');
+    if(!checks) throw Error('Missing CHECKS sheet after write verification failure');
+    checks.getRange(14,2).setValue('ERROR');
+    SpreadsheetApp.flush();
+    throw Error('Free-text write format verification failed: '+sheet.getName());
+  }
+}
+// Count failing columns over populated rows only. Read just the monitored
+// contiguous groups, not unused grid rows or intervening unmonitored columns.
+function travelFreeTextFormatCount_(book = SpreadsheetApp.getActiveSpreadsheet()) {
+  if (!book) throw Error('Missing spreadsheet for format checks');
+  const specs=[['EVENTS',['Title','Details','Link','Status']],['PLAN_ITEMS',['Text']],['VISIT_LIST',['Place','Purpose','Source']],['NOTES',['Title','Body']]];
+  let count=0;
+  for(const [name,fields] of specs) {
+    const sheet=book.getSheetByName(name);
+    if(!sheet) throw Error('Missing sheet: '+name);
+    const headers=sheet.getRange(1,1,1,sheet.getLastColumn()).getDisplayValues()[0];
+    const columns=fields.map(field=>{
+      if(headers.filter(h=>h===field).length!==1) throw Error('Missing or duplicate free-text header: '+name+' '+field);
+      return headers.indexOf(field)+1;
+    }).sort((a,b)=>a-b);
+    const rows=sheet.getLastRow()-1;
+    if(rows<1)continue;
+    for(let i=0;i<columns.length;) {
+      const first=columns[i++];let last=first;
+      while(i<columns.length&&columns[i]===last+1)last=columns[i++];
+      const formats=sheet.getRange(2,first,rows,last-first+1).getNumberFormats();
+      for(let col=first;col<=last;col++)if(formats.some(r=>r[col-first]!=='@'))count++;
+    }
+  }
+  return count;
+}
+// The displayed count is valid only while the scan is fresh. B14 stores the
+// actual count (or ERROR); B13 is the last successful scan time.
+const TRAVEL_FORMAT_CHECK_FORMULA_ = '=IF(B14="ERROR","ERROR",IF(IFERROR(AND(ISNUMBER(B13),NOW()-B13<=1.125),FALSE),B14,"STALE"))';
+const TRAVEL_FORMAT_CHECK_BOOK_PROPERTY_ = 'LEXI_TRAVEL_FORMAT_CHECK_BOOK_ID';
+function travelRefreshFreeTextChecks_(book = SpreadsheetApp.getActiveSpreadsheet()) {
+  if(!book) throw Error('Missing spreadsheet for format checks');
+  const checks=book.getSheetByName('CHECKS');
+  if(!checks) throw Error('Missing CHECKS sheet');
+  const labels=[[8,'Free-text columns not plain text (@)'],[13,'Free-text formats last checked (UTC)'],[14,'Free-text columns last scan count']];
+  for(const [row,label] of labels) {
+    const existing=checks.getRange(row,1,1,2).getValues()[0];
+    if((existing[0] && existing[0]!==label)||(!existing[0] && existing[1]!=='')) throw Error('CHECKS format slot occupied: '+row);
+  }
+  checks.getRange(8,1).setValue(labels[0][1]);
+  checks.getRange(13,1,2,1).setValues([[labels[1][1]],[labels[2][1]]]);
+  const visible=checks.getRange(8,2), raw=checks.getRange(14,2);
+  if(visible.getFormula()!==TRAVEL_FORMAT_CHECK_FORMULA_) visible.setFormula(TRAVEL_FORMAT_CHECK_FORMULA_);
+  try {
+    const count=travelFreeTextFormatCount_(book);
+    // Store UTC as a serial (independent of script timezone).
+    checks.getRange(13,2).setNumberFormat('yyyy-mm-dd hh:mm:ss').setValue(Date.now()/86400000+25569);
+    raw.setValue(count);
+    SpreadsheetApp.flush();
+    return count;
+  } catch(error) {
+    raw.setValue('ERROR');
+    SpreadsheetApp.flush();
+    throw error;
+  }
+}
+function travelRefreshFreeTextChecks() {
+  return travelWriteLock_(()=>travelRefreshFreeTextChecks_(),false);
+}
+// Install only from the bound editor after the approved V29 source is selected.
+// Clock executions explicitly open the registered workbook; no active UI needed.
+function travelInstallFreeTextCheckTrigger() {
+  return travelWriteLock_(()=>{
+    const book=SpreadsheetApp.getActiveSpreadsheet();
+    if(!book) throw Error('Open the bound spreadsheet editor first');
+    const matches=ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='travelDailyFreeTextCheck');
+    if(matches.length>1 || matches.some(t=>t.getEventType()!==ScriptApp.EventType.CLOCK)) throw Error('Unexpected format-check trigger inventory');
+    const props=PropertiesService.getScriptProperties(), saved=props.getProperty(TRAVEL_FORMAT_CHECK_BOOK_PROPERTY_);
+    if(saved && saved!==book.getId()) throw Error('Format-check workbook binding mismatch');
+    travelRefreshFreeTextChecks_(book);
+    props.setProperty(TRAVEL_FORMAT_CHECK_BOOK_PROPERTY_,book.getId());
+    if(!matches.length) ScriptApp.newTrigger('travelDailyFreeTextCheck').timeBased().everyDays(1).atHour(2).inTimezone('Etc/GMT').create();
+    if(ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='travelDailyFreeTextCheck').length!==1) throw Error('Daily trigger readback failed');
+    return 'Daily format-check trigger verified';
+  },false);
+}
+function travelDailyFreeTextCheck() {
+  return travelWriteLock_(()=>{
+    const id=PropertiesService.getScriptProperties().getProperty(TRAVEL_FORMAT_CHECK_BOOK_PROPERTY_);
+    if(!id) throw Error('Missing format-check workbook binding');
+    return travelRefreshFreeTextChecks_(SpreadsheetApp.openById(id));
+  },false);
+}
+
+// Keep CHECKS' six count formulas intact. Error history is separate and sticky.
+function travelRecordError_(kind, error) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('CHECKS');
+  if (!sheet) throw new Error('Missing CHECKS sheet; original error: ' + String(error && error.message || error));
+  const row = kind === 'flight' ? 9 : 11;
+  const label = kind === 'flight' ? 'Flight rebuild' : 'onEdit';
+  const labels = [label + ' last error', label + ' last error time'];
+  const existing = sheet.getRange(row, 1, 2, 1).getDisplayValues();
+  if (existing.some((v,i) => v[0] && v[0] !== labels[i])) throw new Error('CHECKS error slots occupied; original error: ' + String(error && error.message || error));
+  sheet.getRange(row, 1, 2, 2).setValues([[labels[0], travelLiteralText_(String(error && error.message || error))], [labels[1], new Date()]]);
+  sheet.getRange(row + 1, 2).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+  SpreadsheetApp.flush();
 }
 
 function noteUpsert_(p) {
@@ -305,198 +455,6 @@ function handleNotesOnEdit_(e) {
   }
 }
 
-function shoppingSheet_() {
-  const sheet = SpreadsheetApp
-    .getActiveSpreadsheet()
-    .getSheetByName('SHOPPING_LIST');
-
-  if (!sheet) {
-    throw new Error('Missing sheet: SHOPPING_LIST');
-  }
-
-  return sheet;
-}
-
-function shoppingColumns_(sheet) {
-  const lastColumn = sheet.getLastColumn();
-  const headers = sheet.getRange(1, 1, 1, lastColumn).getDisplayValues()[0];
-  const column = name => headers.indexOf(name) + 1;
-
-  const columns = {
-    store: column('Store'),
-    category: column('Category'),
-    product: column('Product'),
-    thaiProductName: column('Thai product name'),
-    note: column('Purpose / note'),
-    price: column('Approx. price (THB; USD)'),
-    source: column('Source'),
-    bought: column('Bought')
-  };
-
-  if (!columns.product) throw new Error('Missing SHOPPING_LIST Product column');
-  if (!columns.bought) throw new Error('Missing SHOPPING_LIST Bought column');
-
-  return columns;
-}
-
-function shoppingFindRowByProduct_(sheet, columns, product) {
-  const wanted = String(product || '').trim();
-  if (!wanted) return 0;
-
-  const lastRow = sheet.getLastRow();
-  if (lastRow < 2) return 0;
-
-  const products = sheet
-    .getRange(2, columns.product, lastRow - 1, 1)
-    .getDisplayValues();
-
-  let foundRow = 0;
-  for (let i = 0; i < products.length; i += 1) {
-    if (String(products[i][0] || '').trim() !== wanted) continue;
-    if (foundRow) throw new Error('Duplicate SHOPPING_LIST Product: ' + wanted);
-    foundRow = i + 2;
-  }
-
-  return foundRow;
-}
-
-function shoppingFirstBlankProductRow_(sheet, columns) {
-  const maxRows = sheet.getMaxRows();
-  if (maxRows < 2) {
-    sheet.insertRowsAfter(maxRows, 2 - maxRows);
-    return 2;
-  }
-
-  const products = sheet
-    .getRange(2, columns.product, maxRows - 1, 1)
-    .getDisplayValues();
-
-  for (let i = 0; i < products.length; i += 1) {
-    if (!String(products[i][0] || '').trim()) return i + 2;
-  }
-
-  sheet.insertRowAfter(maxRows);
-  return maxRows + 1;
-}
-
-function shoppingList_() {
-  const sheet = shoppingSheet_();
-  const lastRow = sheet.getLastRow();
-  if (lastRow < 2) return { ok: true, version: 4, items: [] };
-
-  const columns = shoppingColumns_(sheet);
-  const width = sheet.getLastColumn();
-  const values = sheet.getRange(2, 1, lastRow - 1, width).getValues();
-
-  const valueAt = (row, columnNumber) =>
-    columnNumber ? String(row[columnNumber - 1] || '').trim() : '';
-
-  const items = values
-    .map(row => ({
-      store: valueAt(row, columns.store),
-      category: valueAt(row, columns.category),
-      product: valueAt(row, columns.product),
-      thaiProductName: valueAt(row, columns.thaiProductName),
-      note: valueAt(row, columns.note),
-      price: valueAt(row, columns.price),
-      source: valueAt(row, columns.source),
-      bought: noteBool_(row[columns.bought - 1])
-    }))
-    .filter(item => item.product);
-
-  return { ok: true, version: 4, items: items };
-}
-
-function shoppingSetBought_(p) {
-  return noteWriteLock_(function () {
-    const product = String(p.product || '').trim();
-    if (!product) return { ok: false, error: 'Missing product' };
-
-    const sheet = shoppingSheet_();
-    const columns = shoppingColumns_(sheet);
-    const targetRow = shoppingFindRowByProduct_(sheet, columns, product);
-
-    if (!targetRow) return { ok: false, error: 'Shopping item not found' };
-
-    const bought = noteBool_(p.bought);
-    sheet.getRange(targetRow, columns.bought).setValue(bought);
-    SpreadsheetApp.flush();
-
-    return { ok: true, product: product, bought: bought };
-  });
-}
-
-function shoppingUpsert_(p) {
-  return noteWriteLock_(function () {
-    const originalProduct = String(p.originalProduct || '').trim();
-    const product = String(p.product || '').trim();
-
-    if (!product) return { ok: false, error: 'Product is required' };
-
-    const sheet = shoppingSheet_();
-    const columns = shoppingColumns_(sheet);
-    const width = sheet.getLastColumn();
-
-    let targetRow = 0;
-    if (originalProduct) {
-      targetRow = shoppingFindRowByProduct_(sheet, columns, originalProduct);
-      if (!targetRow) return { ok: false, error: 'Shopping item no longer exists' };
-    }
-
-    const duplicateRow = shoppingFindRowByProduct_(sheet, columns, product);
-    if (duplicateRow && duplicateRow !== targetRow) {
-      return { ok: false, error: 'A shopping item with that Product already exists' };
-    }
-
-    let values;
-    if (targetRow) {
-      values = sheet.getRange(targetRow, 1, 1, width).getValues()[0];
-    } else {
-      targetRow = shoppingFirstBlankProductRow_(sheet, columns);
-      values = sheet.getRange(targetRow, 1, 1, width).getValues()[0];
-      values[columns.bought - 1] = false;
-    }
-
-    if (columns.store) values[columns.store - 1] = String(p.store || '').trim();
-    if (columns.category) values[columns.category - 1] = String(p.category || '').trim();
-    values[columns.product - 1] = product;
-    if (columns.thaiProductName) values[columns.thaiProductName - 1] = String(p.thaiProductName || '').trim();
-    if (columns.note) values[columns.note - 1] = String(p.note || '').trim();
-    if (columns.price) values[columns.price - 1] = String(p.price || '').trim();
-    if (columns.source) values[columns.source - 1] = String(p.source || '').trim();
-    if (Object.prototype.hasOwnProperty.call(p, 'bought')) {
-      values[columns.bought - 1] = noteBool_(p.bought);
-    }
-
-    sheet.getRange(targetRow, 1, 1, width).setValues([values]);
-    SpreadsheetApp.flush();
-
-    return {
-      ok: true,
-      created: !originalProduct,
-      originalProduct: originalProduct,
-      product: product
-    };
-  });
-}
-
-function shoppingDelete_(p) {
-  return noteWriteLock_(function () {
-    const product = String(p.product || '').trim();
-    if (!product) return { ok: false, error: 'Missing product' };
-
-    const sheet = shoppingSheet_();
-    const columns = shoppingColumns_(sheet);
-    const targetRow = shoppingFindRowByProduct_(sheet, columns, product);
-
-    if (!targetRow) return { ok: true, product: product, alreadyMissing: true };
-
-    sheet.deleteRow(targetRow);
-    SpreadsheetApp.flush();
-    return { ok: true, product: product, deleted: true };
-  });
-}
-
 const CALENDAR_VIEW_APPOINTMENT_FORM_ = {
   sheetName: 'CALENDAR_VIEW',
   dateCell: 'R2',
@@ -546,20 +504,21 @@ function calendarViewAppointmentOnEdit_(e) {
       events.insertRowAfter(events.getMaxRows());
     }
 
+    travelSetEventTextFormats_(events,targetRow);
     events.getRange(targetRow, 1, 1, 10).setValues([[
       'sheet-event-' + Utilities.getUuid(),
       dateValue,
-      title,
-      timeValue,
+      travelLiteralText_(title),
+      typeof timeValue === 'string' ? travelLiteralText_(timeValue) : timeValue,
       'Appointment',
-      details,
+      travelLiteralText_(details),
       '',
       '',
       '',
       ''
     ]]);
-
-    sortEventsByDate_();
+    events.getRange(targetRow, 2).setNumberFormat('yyyy-mm-dd');
+    travelVerifyFreeTextFormats_(events,targetRow,[3,6,7,8]);
 
     sheet.getRangeList([
       CALENDAR_VIEW_APPOINTMENT_FORM_.dateCell,
@@ -584,35 +543,41 @@ function calendarViewAppointmentOnEdit_(e) {
 function onEdit(e) {
   if (!e || !e.range) return;
 
-  // FLIGHT_LEGS validation/cleanup runs before recalculation.
-  flightHardeningOnEdit_(e);
-  flightLegsOnEdit_(e);
+  try {
+    return travelWriteLock_(function () {
 
-  const sheetName = e.range.getSheet().getName();
+      // FLIGHT_LEGS validation/cleanup runs before recalculation.
+      flightHardeningOnEdit_(e);
+      flightLegsOnEdit_(e);
 
-  // Flight edits can create or move generated EVENTS rows, so sort only after
-  // FlightHardening + FlightLegs have finished rebuilding the projection.
-  if (sheetName === 'FLIGHT_LEGS' || sheetName === 'AIRPORT_TZ') {
-    sortEventsByDate_();
-    return;
-  }
+      const sheetName = e.range.getSheet().getName();
 
-  if (sheetName === 'EVENTS') {
-    eventSheetOnEdit_(e);
-    return;
-  }
+      // Flight edits can create or move generated EVENTS rows, so sort only after
+      // FlightHardening + FlightLegs have finished rebuilding the projection.
+      if (sheetName === 'FLIGHT_LEGS' || sheetName === 'AIRPORT_TZ') {
+        sortEventsByDate_();
+        return;
+      }
 
-  if (sheetName === 'CALENDAR_VIEW') {
-    calendarViewAppointmentOnEdit_(e);
-    return;
-  }
+      if (sheetName === 'EVENTS') {
+        eventSheetOnEdit_(e);
+        return;
+      }
 
-  if (sheetName === 'PLAN_ITEMS') {
-    planSheetOnEdit_(e);
-    return;
-  }
+      if (sheetName === 'CALENDAR_VIEW') {
+        calendarViewAppointmentOnEdit_(e);
+        return;
+      }
 
-  if (sheetName === 'NOTES') {
-    handleNotesOnEdit_(e);
+      if (sheetName === 'PLAN_ITEMS') {
+        planSheetOnEdit_(e);
+        return;
+      }
+
+      // Notebook rows use their own schema; do not run the legacy note hook.
+    },['EVENTS','PLAN_ITEMS','VISIT_LIST','NOTES','FLIGHT_LEGS','AIRPORT_TZ'].includes(e.range.getSheet().getName()));
+  } catch (error) {
+    travelRecordError_('edit', error);
+    throw error;
   }
 }

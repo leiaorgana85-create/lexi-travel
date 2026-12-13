@@ -17,8 +17,7 @@ function planBool_(value) {
   return value === true || String(value || '').trim().toLowerCase() === 'true';
 }
 
-function planFindRow_(sheet, id) {
-  const lastRow = sheet.getLastRow();
+function planFindRow_(sheet, id, lastRow = sheet.getLastRow()) {
   if (lastRow < 2) return 0;
 
   const ids = sheet
@@ -37,7 +36,8 @@ function planNormalizeMonth_(value) {
   if (!text) return '';
 
   const match = text.match(/^(\d{4})-(\d{2})(?:-\d{2})?$/);
-  return match ? `${match[1]}-${match[2]}` : '';
+  return match && Number(match[2]) >= 1 && Number(match[2]) <= 12
+    ? `${match[1]}-${match[2]}` : '';
 }
 
 function planNormalizeDueDate_(value) {
@@ -91,85 +91,73 @@ function planList_(p) {
 }
 
 function planUpsert_(p) {
-  const id = String(p.id || '').trim();
-  const requestedMonth = planNormalizeMonth_(p.month);
-  const text = String(p.text || '').trim();
-  const dueDate = planNormalizeDueDate_(p.dueDate);
-  const month = dueDate ? dueDate.slice(0, 7) : requestedMonth;
-  const completed = planBool_(p.completed);
-  const requestedSortOrder = Number(p.sortOrder || 0);
+  return travelWriteLock_(function () {
+    const id = String(p.id || '').trim();
+    const requestedMonth = planNormalizeMonth_(p.month);
+    const text = String(p.text || '').trim();
+    const dueDate = planNormalizeDueDate_(p.dueDate);
+    const month = dueDate ? dueDate.slice(0, 7) : requestedMonth;
+    const completed = planBool_(p.completed);
+    const requestedSortOrder = Number(p.sortOrder || 0);
 
-  if (!id) return { ok: false, error: 'Missing plan item ID' };
-  if (!/^\d{4}-\d{2}$/.test(month)) return { ok: false, error: 'Invalid plan month' };
-  if (p.dueDate && !dueDate) return { ok: false, error: 'Invalid due date' };
-  if (!text) return { ok: false, error: 'Missing plan item text' };
+    if (!id) return { ok: false, error: 'Missing plan item ID' };
+    if (!/^\d{4}-\d{2}$/.test(month)) return { ok: false, error: 'Invalid plan month' };
+    if (p.dueDate && !dueDate) return { ok: false, error: 'Invalid due date' };
+    if (!text) return { ok: false, error: 'Missing plan item text' };
 
-  const sheet = planItemsSheet_();
-  const row = planFindRow_(sheet, id);
-  const now = new Date();
+    const sheet = planItemsSheet_();
+    const last=sheet.getLastRow();
+    const row = planFindRow_(sheet, id,last);
+    const now = new Date();
 
-  let sortOrder = requestedSortOrder > 0 ? requestedSortOrder : 9999;
+    let sortOrder = requestedSortOrder > 0 ? requestedSortOrder : 9999;
 
-  if (row) {
-    const existing = sheet.getRange(row, 1, 1, 8).getValues()[0];
-    if (!(requestedSortOrder > 0)) {
-      sortOrder = Number(existing[5] || 9999);
+    if (row && !(requestedSortOrder > 0)) {
+      sortOrder = Number(sheet.getRange(row,6).getValue() || 9999);
     }
-
-    sheet.getRange(row, 2).setNumberFormat('@');
-    sheet.getRange(row, 1, 1, 8).setValues([[
-      id,
+    const targetRow = row || Math.max(2,last+1);
+    if(!row&&targetRow>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),1);
+    // One batched format write; Month remains text and Due Date remains native.
+    sheet.getRange(targetRow,2,1,3).setNumberFormats([['@','@','yyyy-mm-dd']]);
+    sheet.getRange(targetRow,1,1,8).setValues([[
+      travelLiteralText_(id),
       month,
-      text,
-      dueDate,
+      travelLiteralText_(text),
+      dueDate ? travelSheetDateSerial_(dueDate) : '',
       completed,
       sortOrder,
       now,
       false
     ]]);
-  } else {
-    sheet.appendRow([
-      id,
-      month,
-      text,
-      dueDate,
-      completed,
-      sortOrder,
-      now,
-      false
-    ]);
-    const newRow = sheet.getLastRow();
-    sheet.getRange(newRow, 2).setNumberFormat('@').setValue(month);
-  }
 
-  SpreadsheetApp.flush();
-  return {
-    ok: true,
-    id: id,
-    month: month,
-    dueDate: dueDate,
-    updatedAt: now.toISOString()
-  };
+    travelVerifyFreeTextFormats_(sheet,targetRow,[3]);
+    return {
+      ok: true,
+      id: id,
+      month: month,
+      dueDate: dueDate,
+      updatedAt: now.toISOString()
+    };
+  });
 }
 
 function planDelete_(p) {
-  const id = String(p.id || '').trim();
-  if (!id) return { ok: false, error: 'Missing plan item ID' };
+  return travelWriteLock_(function () {
+    const id = String(p.id || '').trim();
+    if (!id) return { ok: false, error: 'Missing plan item ID' };
 
-  const sheet = planItemsSheet_();
-  const row = planFindRow_(sheet, id);
+    const sheet = planItemsSheet_();
+    const row = planFindRow_(sheet, id);
 
-  if (!row) {
-    return { ok: true, id: id, alreadyMissing: true };
-  }
+    if (!row) {
+      return { ok: true, id: id, alreadyMissing: true };
+    }
 
-  const values = sheet.getRange(row, 1, 1, 8).getValues()[0];
-  values[6] = new Date();
-  values[7] = true;
-  sheet.getRange(row, 1, 1, 8).setValues([values]);
-  SpreadsheetApp.flush();
+    sheet.getRange(row, 7, 1, 2).setValues([[new Date(),true]]);
+    SpreadsheetApp.flush();
 
-  return { ok: true, id: id, archived: true };
+    return { ok: true, id: id, archived: true };
+  });
 }
 
 function planSheetOnEdit_(e) {

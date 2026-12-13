@@ -2,7 +2,8 @@
 // Read-only bootstrap. Never emit credentials, private source, provider errors or artifacts.
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto');
 const {spawnSync}=require('node:child_process');
-const names={Code:'apps-script-code.gs',NotesSync:'apps-script-write-router-v2.gs',CalendarSync:'apps-script-calendar-sync.gs',PlanSync:'apps-script-plan-sync.gs',FlightLegs:'apps-script-flight-legs.gs',FlightHardening:'apps-script-flight-hardening.gs',VisitList:'apps-script-visit-list.gs',Notebook:'apps-script-notebook.gs',appsscript:null};
+const recipe=JSON.parse(fs.readFileSync('scripts/travel-backend-release.json','utf8'));
+const names={...Object.fromEntries(Object.keys(recipe.baseline).map(k=>[k,null])),...recipe.publicFiles};
 function canon(k,s){if(k==='appsscript'){const sort=x=>Array.isArray(x)?x.map(sort):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,sort(x[k])])):x;return JSON.stringify(sort(JSON.parse(s)));}return s.replace(/\r\n/g,'\n').replace(/\n$/,'');}
 const digest=(k,s)=>crypto.createHash('sha256').update(canon(k,s)).digest('hex');
 function deployment(out,id){const lines=out.split(/\r?\n/).map(x=>x.trim()).filter(x=>x.startsWith('- '+id+' @')||x.startsWith(id+' @'));if(lines.length!==1)throw Error('Existing deployment not uniquely identified');const m=lines[0].match(/@(\d+)(?:\s|$)/);if(!m||Number(m[1])<1)throw Error('No numeric deployment version');return Number(m[1]);}

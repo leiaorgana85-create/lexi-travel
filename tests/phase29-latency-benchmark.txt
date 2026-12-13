@@ -1,0 +1,62 @@
+// AUDITOR ONLY — install this extra file in two fresh, identical disposable
+// copies of the live Sheet, both still with legacy NOTES. Install exact V28
+// modules in one, exact reviewed V29 modules in the other; verify all hashes.
+// Name the copies TEMP — Lexi Travel Phase 3 latency V28 / V29 respectively.
+// Never install this benchmark in the production project. Do not deploy a Web App.
+// Run phase29LatencyV28 or phase29LatencyV29 once. Save execution logs, then trash
+// the disposable copies. Synthetic rows intentionally remain in those copies.
+function phase29LatencyV28(){return phase29LatencyBenchmark_(28);}
+function phase29LatencyV29(){return phase29LatencyBenchmark_(29);}
+function phase29LatencyBenchmark_(version){
+  const book=SpreadsheetApp.getActiveSpreadsheet();
+  if(!book||book.getName()!=='TEMP — Lexi Travel Phase 3 latency V'+version)throw Error('Refusing non-test spreadsheet');
+  if((typeof travelVerifyFreeTextFormats_==='function')!==(version===29))throw Error('Installed module version mismatch');
+  const notes=book.getSheetByName('NOTES'),events=book.getSheetByName('EVENTS'),calendar=book.getSheetByName('CALENDAR_VIEW');
+  if(notes.getRange(1,7).getDisplayValue()!=='Locked')throw Error('Benchmark requires identical legacy NOTES schemas');
+  const props=PropertiesService.getScriptProperties();
+  const existingKey=props.getProperty('LEXI_API_KEY'),key=existingKey||('temp-bench-'+Utilities.getUuid());
+  const metrics={},started=Date.now(),stamp=String(started),date='2027-01-02';
+  function timed(label,fn){
+    SpreadsheetApp.flush();const t=Date.now();const result=fn();SpreadsheetApp.flush();const ms=Date.now()-t;
+    if(result&&result.ok===false)throw Error('Benchmark write failed: '+label);
+    (metrics[label]=metrics[label]||[]).push(ms);console.log(JSON.stringify({version,route:label,sample:metrics[label].length,ms}));return result;
+  }
+  function post(action,p){const out=doPost({parameter:{...p,action,key}});const result=JSON.parse(out.getContent());if(!result.ok)throw Error('Benchmark route rejected: '+action);return result;}
+  function findAppointment(title){const last=events.getLastRow();if(last<2)return '';const rows=events.getRange(2,1,last-1,3).getDisplayValues();const found=rows.filter(r=>r[2]===title);if(found.length!==1)throw Error('Appointment result not unique');return found[0][0];}
+  try{
+    if(!existingKey)props.setProperty('LEXI_API_KEY',key);
+    // Identical setup and timing boundaries in both versions. No full-sheet
+    // refresh before individual requests; flush before starting and after call.
+    for(let i=0;i<3;i++){
+      const nid='travel-note-'+stamp+'-'+i,vid='visit-bench-'+stamp+'-'+i,pid='plan-bench-'+stamp+'-'+i,eid='event-bench-'+stamp+'-'+i;
+      const note={id:nid,title:'Benchmark note',body:'Synthetic benchmark body',pinned:'false',locked:'false'};
+      const visit={id:vid,place:'Benchmark place',purpose:'Synthetic purpose',source:'Synthetic source',create:'true',plannedDate:date,visited:'false'};
+      const plan={id:pid,text:'Benchmark plan',month:'2027-01',dueDate:date,completed:'false',sortOrder:'9999'};
+      const event={id:eid,date,title:'Benchmark event',time:'9:30 AM',category:'Appointment',details:'Synthetic detail',link:'',status:'Booked'};
+      timed('notesupsert insert',()=>post('notesupsert',note));timed('notesupsert update',()=>post('notesupsert',{...note,body:'Updated synthetic body'}));
+      timed('notespin',()=>post('notespin',{id:nid,pinned:'true'}));timed('notesdelete',()=>post('notesdelete',{id:nid}));
+      timed('visitrecordupsert insert',()=>post('visitrecordupsert',visit));timed('visitrecordupsert update',()=>post('visitrecordupsert',{...visit,place:'Updated benchmark place',create:'false'}));
+      timed('visitrecorddelete',()=>post('visitrecorddelete',{id:vid}));
+      timed('visitrecorddelete missing tombstone',()=>post('visitrecorddelete',{id:vid+'-missing'}));
+      timed('planupsert insert',()=>post('planupsert',plan));timed('planupsert update',()=>post('planupsert',{...plan,text:'Updated benchmark plan'}));
+      timed('plandelete',()=>post('plandelete',{id:pid}));
+      timed('eventupsert insert',()=>post('eventupsert',event));timed('eventupsert update',()=>post('eventupsert',{...event,title:'Updated benchmark event'}));
+      timed('eventdelete',()=>post('eventdelete',{id:eid}));
+      // Calendar form setup outside the timed path; onEdit includes its real
+      // bound-sheet write, sort, clear and flush. No reliance on a toast alone.
+      const title='Benchmark appointment '+stamp+' '+i;
+      calendar.getRange('R2').setNumberFormat('yyyy-mm-dd').setValue(Date.UTC(2027,0,2)/86400000+25569);
+      calendar.getRange('Z2').setValue('9:30 AM');calendar.getRange('R3').setValue(title);calendar.getRange('R4').setValue('Synthetic detail');
+      const submit=calendar.getRange('AC4');submit.setValue(true);
+      timed('Calendar appointment onEdit',()=>onEdit({range:submit,value:'TRUE'}));
+      const appointmentId=findAppointment(title);if(!appointmentId)throw Error('Appointment ID missing');
+      post('eventdelete',{id:appointmentId});
+    }
+    if(version===29){
+      timed('full format count (maintenance only)',()=>({count:travelFreeTextFormatCount_()}));
+      timed('full format refresh (maintenance only)',()=>({count:travelRefreshFreeTextChecks()}));
+    }
+    const rows=Object.entries(metrics).map(([route,samples])=>{const sorted=samples.slice().sort((a,b)=>a-b);return {route,samples,medianMs:sorted[Math.floor(sorted.length/2)],minMs:sorted[0],maxMs:sorted[sorted.length-1]};});
+    const report={version,elapsedMs:Date.now()-started,rows};console.log(JSON.stringify(report));return report;
+  }finally{if(!existingKey)props.deleteProperty('LEXI_API_KEY');}
+}

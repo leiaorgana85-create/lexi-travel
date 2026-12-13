@@ -106,7 +106,7 @@ function flightPseudoUtcMs_(parts) {
 }
 
 function flightRenderedPseudoUtcMs_(date, timeZone) {
-  const rendered = Utilities.formatDate(date, timeZone, 'yyyy-MM-dd HH:mm');
+  const rendered = travelFormatDate_(date, 'yyyy-MM-dd HH:mm', timeZone);
   const match = rendered.match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/);
   if (!match) throw new Error('Could not resolve timezone ' + timeZone);
 
@@ -139,7 +139,7 @@ function flightLocalToUtcMs_(dateText, timeText, timeZone) {
     guess += delta;
   }
 
-  const verified = Utilities.formatDate(new Date(guess), timeZone, 'yyyy-MM-dd HH:mm');
+  const verified = travelFormatDate_(new Date(guess), 'yyyy-MM-dd HH:mm', timeZone);
   if (verified !== targetText) {
     throw new Error(
       'Local time does not resolve cleanly in ' + timeZone + ': ' + targetText +
@@ -148,8 +148,8 @@ function flightLocalToUtcMs_(dateText, timeText, timeZone) {
   }
 
   const oneHour = 60 * 60 * 1000;
-  const previous = Utilities.formatDate(new Date(guess - oneHour), timeZone, 'yyyy-MM-dd HH:mm');
-  const next = Utilities.formatDate(new Date(guess + oneHour), timeZone, 'yyyy-MM-dd HH:mm');
+  const previous = travelFormatDate_(new Date(guess - oneHour), 'yyyy-MM-dd HH:mm', timeZone);
+  const next = travelFormatDate_(new Date(guess + oneHour), 'yyyy-MM-dd HH:mm', timeZone);
   if (previous === targetText || next === targetText) {
     throw new Error(
       'Ambiguous DST local time in ' + timeZone + ': ' + targetText +
@@ -196,9 +196,7 @@ function flightAirportTimezones_() {
   return map;
 }
 
-function flightReadRowObject_(sheet, headers, rowNumber) {
-  const lastColumn = Math.max(1, sheet.getLastColumn());
-  const values = sheet.getRange(rowNumber, 1, 1, lastColumn).getDisplayValues()[0];
+function flightRowObjectFromDisplayValues_(headers, rowNumber, values) {
   const value = name => {
     const column = Number(headers[name] || 0);
     return column ? String(values[column - 1] || '').trim() : '';
@@ -223,6 +221,12 @@ function flightReadRowObject_(sheet, headers, rowNumber) {
   };
 }
 
+function flightReadRowObject_(sheet, headers, rowNumber) {
+  const lastColumn = Math.max(1, sheet.getLastColumn());
+  const values = sheet.getRange(rowNumber, 1, 1, lastColumn).getDisplayValues()[0];
+  return flightRowObjectFromDisplayValues_(headers, rowNumber, values);
+}
+
 function flightAllLegRows_() {
   const sheet = flightLegsSheet_();
   const lastRow = sheet.getLastRow();
@@ -235,12 +239,10 @@ function flightAllLegRows_() {
     'Segment Time', 'Layover After'
   ].forEach(name => flightRequiredColumn_(headers, name));
 
-  const rows = [];
-  for (let row = 2; row <= lastRow; row += 1) {
-    const item = flightReadRowObject_(sheet, headers, row);
-    if (item.eventId) rows.push(item);
-  }
-  return rows;
+  const lastColumn = Math.max(1, sheet.getLastColumn());
+  return sheet.getRange(2, 1, lastRow - 1, lastColumn).getDisplayValues()
+    .map((values, index) => flightRowObjectFromDisplayValues_(headers, index + 2, values))
+    .filter(row => row.eventId);
 }
 
 function flightLegRowsForEvent_(eventId) {
@@ -300,10 +302,12 @@ function flightCreateEvent_(eventId, leg) {
   const eventRow = Math.max(2, sheet.getLastRow() + 1);
   const title = String(leg.displayRoute || '').trim() || (leg.from + '→' + leg.to);
 
+  if(eventRow>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),1);
+  travelSetEventTextFormats_(sheet,eventRow);
   sheet.getRange(eventRow, 1, 1, 10).setValues([[
-    eventId,
+    travelLiteralText_(eventId),
     '',
-    title,
+    travelLiteralText_(title),
     '',
     'Flight',
     '',
@@ -312,6 +316,7 @@ function flightCreateEvent_(eventId, leg) {
     '',
     ''
   ]]);
+  travelVerifyFreeTextFormats_(sheet,eventRow,[3,6,7,8]);
   return eventRow;
 }
 
@@ -361,7 +366,9 @@ function flightEnsureEventLinkForRow_(sheet, rowNumber) {
 
   const eventId = previous.eventId;
   if (!flightEventRow_(eventId)) {
-    throw new Error('Missing EVENTS row for flight Event ID: ' + eventId);
+    const existingRows = flightLegRowsForEvent_(eventId);
+    const firstLeg = existingRows.length ? existingRows[0] : previous;
+    flightCreateEvent_(eventId, firstLeg);
   }
 
   sheet.getRange(rowNumber, eventIdColumn).setValue(eventId);
@@ -374,7 +381,10 @@ function flightEnsureEventLinkForRow_(sheet, rowNumber) {
     const titleCell = eventsSheet_().getRange(eventRow, 3);
     const currentTitle = String(titleCell.getDisplayValue() || '').trim();
     const nextAutoTitle = (existingRows.length ? existingRows[0].from : leg.from) + '→' + leg.to;
-    if (!currentTitle || currentTitle === priorAutoTitle) titleCell.setValue(nextAutoTitle);
+    if (!currentTitle || currentTitle === priorAutoTitle) {
+      titleCell.setNumberFormat('@').setValue(travelLiteralText_(nextAutoTitle));
+      travelVerifyFreeTextFormats_(eventsSheet_(),eventRow,[3]);
+    }
   }
 
   return eventId;
@@ -395,6 +405,11 @@ function flightBuildDetails_(calculated) {
 }
 
 function rebuildFlightEvent_(eventId) {
+  try { return flightRebuildEventCore_(eventId); }
+  catch(error) { travelRecordError_('flight',error); throw error; }
+}
+
+function flightRebuildEventCore_(eventId) {
   const legsSheet = flightLegsSheet_();
   const eventSheet = eventsSheet_();
   const headers = flightHeaders_(legsSheet);
@@ -482,8 +497,10 @@ function rebuildFlightEvent_(eventId) {
     }
   });
 
-  const eventRow = flightEventRow_(eventId);
-  if (!eventRow) throw new Error('Missing EVENTS row for flight Event ID: ' + eventId);
+  let eventRow = flightEventRow_(eventId);
+  if (!eventRow) {
+    eventRow = flightCreateEvent_(eventId, first);
+  }
 
   const firstDepartDateValue = legsSheet.getRange(first.rowNumber, departDateColumn).getValue();
   const overallTime = flightCompactTime_(first.departTime) + ' → ' + flightCompactTime_(last.arriveTime);
@@ -497,36 +514,41 @@ function rebuildFlightEvent_(eventId) {
     const status = String(first.status || '').trim();
 
     // In one-tab mode, every Flight field in EVENTS is a generated projection.
+    travelSetEventTextFormats_(eventSheet,eventRow);
     eventSheet.getRange(eventRow, 2, 1, 9).setValues([[
       firstDepartDateValue,
-      title,
-      overallTime,
+      travelLiteralText_(title),
+      travelLiteralText_(overallTime),
       'Flight',
-      details,
-      link,
-      status,
-      travelTime,
-      flightPlan
+      travelLiteralText_(details),
+      travelLiteralText_(link),
+      travelLiteralText_(status),
+      travelLiteralText_(travelTime),
+      travelLiteralText_(flightPlan)
     ]]);
+    travelVerifyFreeTextFormats_(eventSheet,eventRow,[3,6,7,8]);
   } else {
     // Backward-compatible output while the older 13-column sheet is still present.
     eventSheet.getRange(eventRow, 2).setValue(firstDepartDateValue);
-    eventSheet.getRange(eventRow, 4).setValue(overallTime);
+    eventSheet.getRange(eventRow, 4).setValue(travelLiteralText_(overallTime));
     eventSheet.getRange(eventRow, 5).setValue('Flight');
-    eventSheet.getRange(eventRow, 9, 1, 2).setValues([[travelTime, flightPlan]]);
+    eventSheet.getRange(eventRow, 9, 1, 2).setValues([[travelLiteralText_(travelTime), travelLiteralText_(flightPlan)]]);
   }
 
+  eventSheet.getRange(eventRow,2).setNumberFormat('yyyy-mm-dd');
   SpreadsheetApp.flush();
 }
 
 function rebuildAllFlightCalculations_() {
-  const eventIds = [...new Set(flightAllLegRows_().map(row => row.eventId).filter(Boolean))];
-  eventIds.forEach(eventId => rebuildFlightEvent_(eventId));
-  return eventIds.length;
+  try {
+    const eventIds = [...new Set(flightAllLegRows_().map(row => row.eventId).filter(Boolean))];
+    eventIds.forEach(eventId => rebuildFlightEvent_(eventId));
+    return eventIds.length;
+  } catch(error) { travelRecordError_('flight',error); throw error; }
 }
 
 function rebuildAllFlightCalculations() {
-  return rebuildAllFlightCalculations_();
+  return travelWriteLock_(rebuildAllFlightCalculations_,true);
 }
 
 function flightLegsOnEdit_(e) {

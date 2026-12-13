@@ -112,14 +112,34 @@ function noteBool_(value) {
   return value === true || String(value || '').trim().toLowerCase() === 'true';
 }
 
-function travelWriteLock_(fn) {
+function travelWriteLock_(fn, refresh = true) {
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
     return fn();
   } finally {
-    lock.releaseLock();
+    try {
+      // Audit after the mutation (including a partially completed write), while
+      // holding the same lock. Do not turn a committed write into a retry.
+      if (refresh) travelRefreshFreeTextChecks_();
+    } catch (error) {
+      console.error('Free-text CHECKS refresh failed: ' + String(error.message || error));
+    } finally {
+      lock.releaseLock();
+    }
   }
+}
+
+// Sheet calendar dates are not the script project's local dates. Only a blank
+// spreadsheet timezone falls back to GMT; airport zones must remain explicit.
+function travelSheetTz_(book = SpreadsheetApp.getActiveSpreadsheet()) {
+  if (!book) throw Error('Missing spreadsheet for timezone');
+  return String(book.getSpreadsheetTimeZone() || '').trim() || 'Etc/GMT';
+}
+function travelFormatDate_(date, pattern, explicitZone) {
+  const zone = explicitZone === undefined ? travelSheetTz_() : String(explicitZone || '').trim();
+  if (!zone) throw Error('Missing explicit timezone');
+  return Utilities.formatDate(date, zone, pattern);
 }
 
 function noteWriteLock_(fn) {
@@ -170,35 +190,83 @@ function travelSetEventTextFormats_(sheet,row) {
 }
 // Count columns (not cells) with at least one data-row format other than @.
 // Read formats only, including the unused grid; never read note contents.
-function travelFreeTextFormatCount_() {
-  const book=SpreadsheetApp.getActiveSpreadsheet();
+function travelFreeTextFormatCount_(book = SpreadsheetApp.getActiveSpreadsheet()) {
+  if (!book) throw Error('Missing spreadsheet for format checks');
   const specs=[['EVENTS',['Title','Details','Link','Status']],['PLAN_ITEMS',['Text']],['VISIT_LIST',['Place','Purpose','Source']],['NOTES',['Title','Body']]];
   let count=0;
   for(const [name,fields] of specs) {
     const sheet=book.getSheetByName(name);
     if(!sheet) throw Error('Missing sheet: '+name);
     const headers=sheet.getRange(1,1,1,sheet.getLastColumn()).getDisplayValues()[0];
-    for(const field of fields) {
+    const columns=fields.map(field=>{
       if(headers.filter(h=>h===field).length!==1) throw Error('Missing or duplicate free-text header: '+name+' '+field);
-      const column=headers.indexOf(field)+1;
-      if(sheet.getMaxRows()>1 && sheet.getRange(2,column,sheet.getMaxRows()-1,1).getNumberFormats().some(r=>r[0]!=='@')) count++;
+      return headers.indexOf(field)+1;
+    });
+    if(sheet.getMaxRows()>1) {
+      const first=Math.min(...columns), last=Math.max(...columns);
+      const formats=sheet.getRange(2,first,sheet.getMaxRows()-1,last-first+1).getNumberFormats();
+      for(const column of columns) if(formats.some(r=>r[column-first]!=='@')) count++;
     }
   }
   return count;
 }
-function travelRefreshFreeTextChecks_() {
-  const checks=SpreadsheetApp.getActiveSpreadsheet().getSheetByName('CHECKS');
+// The displayed count is valid only while the scan is fresh. B14 stores the
+// actual count (or ERROR); B13 is the last successful scan time.
+const TRAVEL_FORMAT_CHECK_FORMULA_ = '=IF(IFERROR(AND(ISNUMBER(B13),NOW()-B13<=1.125),FALSE),B14,"STALE")';
+const TRAVEL_FORMAT_CHECK_BOOK_PROPERTY_ = 'LEXI_TRAVEL_FORMAT_CHECK_BOOK_ID';
+function travelRefreshFreeTextChecks_(book = SpreadsheetApp.getActiveSpreadsheet()) {
+  if(!book) throw Error('Missing spreadsheet for format checks');
+  const checks=book.getSheetByName('CHECKS');
   if(!checks) throw Error('Missing CHECKS sheet');
-  const label='Free-text columns not plain text (@)';
-  const existing=checks.getRange(8,1,1,2).getValues()[0];
-  if((existing[0] && existing[0]!==label)||(!existing[0] && existing[1]!=='')) throw Error('CHECKS format slot occupied');
-  const count=travelFreeTextFormatCount_();
-  checks.getRange(8,1,1,2).setValues([[label,count]]);
-  SpreadsheetApp.flush();
-  return count;
+  const labels=[[8,'Free-text columns not plain text (@)'],[13,'Free-text formats last checked (UTC)'],[14,'Free-text columns last scan count']];
+  for(const [row,label] of labels) {
+    const existing=checks.getRange(row,1,1,2).getValues()[0];
+    if((existing[0] && existing[0]!==label)||(!existing[0] && existing[1]!=='')) throw Error('CHECKS format slot occupied: '+row);
+  }
+  checks.getRange(8,1).setValue(labels[0][1]);
+  checks.getRange(13,1,2,1).setValues([[labels[1][1]],[labels[2][1]]]);
+  const visible=checks.getRange(8,2), raw=checks.getRange(14,2);
+  if(visible.getFormula()!==TRAVEL_FORMAT_CHECK_FORMULA_) visible.setFormula(TRAVEL_FORMAT_CHECK_FORMULA_);
+  try {
+    const count=travelFreeTextFormatCount_(book);
+    // Store UTC as a serial (independent of script timezone).
+    checks.getRange(13,2).setNumberFormat('yyyy-mm-dd hh:mm:ss').setValue(Date.now()/86400000+25569);
+    raw.setValue(count);
+    SpreadsheetApp.flush();
+    return count;
+  } catch(error) {
+    raw.setValue('ERROR');
+    SpreadsheetApp.flush();
+    throw error;
+  }
 }
-// Explicit read/refresh for format-only edits, which do not fire onEdit.
-function travelRefreshFreeTextChecks() { return travelWriteLock_(travelRefreshFreeTextChecks_); }
+function travelRefreshFreeTextChecks() {
+  return travelWriteLock_(()=>travelRefreshFreeTextChecks_(),false);
+}
+// Install only from the bound editor after the approved V29 source is selected.
+// Clock executions explicitly open the registered workbook; no active UI needed.
+function travelInstallFreeTextCheckTrigger() {
+  return travelWriteLock_(()=>{
+    const book=SpreadsheetApp.getActiveSpreadsheet();
+    if(!book) throw Error('Open the bound spreadsheet editor first');
+    const matches=ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='travelDailyFreeTextCheck');
+    if(matches.length>1 || matches.some(t=>t.getEventType()!==ScriptApp.EventType.CLOCK)) throw Error('Unexpected format-check trigger inventory');
+    const props=PropertiesService.getScriptProperties(), saved=props.getProperty(TRAVEL_FORMAT_CHECK_BOOK_PROPERTY_);
+    if(saved && saved!==book.getId()) throw Error('Format-check workbook binding mismatch');
+    travelRefreshFreeTextChecks_(book);
+    props.setProperty(TRAVEL_FORMAT_CHECK_BOOK_PROPERTY_,book.getId());
+    if(!matches.length) ScriptApp.newTrigger('travelDailyFreeTextCheck').timeBased().everyDays(1).atHour(2).inTimezone('Etc/GMT').create();
+    if(ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='travelDailyFreeTextCheck').length!==1) throw Error('Daily trigger readback failed');
+    return 'Daily format-check trigger verified';
+  },false);
+}
+function travelDailyFreeTextCheck() {
+  return travelWriteLock_(()=>{
+    const id=PropertiesService.getScriptProperties().getProperty(TRAVEL_FORMAT_CHECK_BOOK_PROPERTY_);
+    if(!id) throw Error('Missing format-check workbook binding');
+    return travelRefreshFreeTextChecks_(SpreadsheetApp.openById(id));
+  },false);
+}
 
 // Keep CHECKS' six count formulas intact. Error history is separate and sticky.
 function travelRecordError_(kind, error) {
@@ -476,7 +544,6 @@ function onEdit(e) {
 
       if (sheetName === 'EVENTS') {
         eventSheetOnEdit_(e);
-        travelRefreshFreeTextChecks_();
         return;
       }
 
@@ -487,11 +554,9 @@ function onEdit(e) {
 
       if (sheetName === 'PLAN_ITEMS') {
         planSheetOnEdit_(e);
-        travelRefreshFreeTextChecks_();
         return;
       }
 
-      if (sheetName === 'VISIT_LIST' || sheetName === 'NOTES') travelRefreshFreeTextChecks_();
       // Notebook rows use their own schema; do not run the legacy note hook.
     });
   } catch (error) {

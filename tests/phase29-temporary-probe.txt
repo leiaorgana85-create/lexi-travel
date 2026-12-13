@@ -18,6 +18,18 @@ function phase29TemporaryProbe() {
   function date(sheet,row,col,value){const cell=sheet.getRange(row,col);require_(cell.getValue() instanceof Date && cell.getDisplayValue()===value,sheet.getName()+' native date failed');}
   const notes=travelNotebook_notesSheet_(), visit=visitSheet_(), plan=planItemsSheet_(), events=eventsSheet_();
   require_(travelRefreshFreeTextChecks()===0,'Preflight free-text column formats not all @');
+  require_(travelSheetTz_({getSpreadsheetTimeZone:()=>''})==='Etc/GMT','Blank Sheet timezone fallback failed');
+  require_(travelSheetTz_({getSpreadsheetTimeZone:()=> 'Asia/Bangkok'})==='Asia/Bangkok','Nonblank Sheet timezone lost');
+  require_(travelSheetTz_(book)==='Etc/GMT','Probe requires the copied GMT calendar zone');
+  require_(visitRecordReadDate_(new Date('2027-01-02T00:00:00Z'))==='2027-01-02','Native Visit date readback failed');
+  const checks=book.getSheetByName('CHECKS');
+  const scan=()=>checks.getRange('B8').getValue(), checked=()=>checks.getRange('B13').getValue();
+  require_(scan()===0 && checked() instanceof Date,'Initial scan/timestamp missing');
+  require_(flightLocalToUtcMs_('2027-01-02','09:30','Asia/Bangkok')===Date.parse('2027-01-02T02:30:00Z'),'Bangkok airport conversion changed');
+  require_(flightLocalToUtcMs_('2027-01-02','09:30','America/New_York')===Date.parse('2027-01-02T14:30:00Z'),'NY winter conversion changed');
+  require_(flightLocalToUtcMs_('2027-07-02','09:30','America/New_York')===Date.parse('2027-07-02T13:30:00Z'),'NY summer conversion changed');
+  try{flightLocalToUtcMs_('2027-03-14','02:30','America/New_York');throw Error('DST gap accepted');}catch(e){require_(String(e.message).includes('does not resolve cleanly'),'DST gap regression');}
+  try{flightLocalToUtcMs_('2027-11-07','01:30','America/New_York');throw Error('DST fold accepted');}catch(e){require_(String(e.message).includes('Ambiguous DST'),'DST fold regression');}
   function notesTest(label) {
     const id='travel-note-'+stamp+'-'+label;
     for(const v of strings){const old=travelNotebook_findRow_(id);if(old)notes.getRange(old,4,1,2).setNumberFormat('General');const result=travelNotebook_upsertNote_({id,title:v,body:v,pinned:'false'});require_(result.ok,'Notes upsert failed');const row=travelNotebook_findRow_(id);exact(notes,row,[4,5],v);require_(travelNotebook_getNote_(id).note.Body===v,'Notes get mismatch');}
@@ -35,26 +47,73 @@ function phase29TemporaryProbe() {
     const visitRow=visitRecordRows_(visit).findIndex(r=>String(r[schema.id])===visitId)+2;exact(visit,visitRow,[1,schema.purpose+1,schema.source+1],v);exact(visit,visitRow,[schema.date+1],d);
     require_(planUpsert_({id:planId,month:'2027-01',text:v,dueDate:d}).ok,'Plan upsert failed');const planRow=planFindRow_(plan,planId);exact(plan,planRow,[3],v);exact(plan,planRow,[2],'2027-01');date(plan,planRow,4,d);
     require_(eventUpsert_({id:eventId,date:d,title:v,time:'9:30 AM',category:'Appointment',details:v,link:v,status:v}).ok,'Event upsert failed');const eventRow=eventFindRow_(events,eventId);exact(events,eventRow,[3,6,7,8],v);date(events,eventRow,2,d);
-    const time=events.getRange(eventRow,4);require_(time.getNumberFormat()!=='@' && time.getValue() instanceof Date && Utilities.formatDate(time.getValue(),book.getSpreadsheetTimeZone(),'HH:mm')==='09:30','EVENTS Time must remain native');
+    const time=events.getRange(eventRow,4);require_(time.getNumberFormat()!=='@' && time.getValue() instanceof Date && travelFormatDate_(time.getValue(),'HH:mm')==='09:30','EVENTS Time must remain native');
   }
-  require_(visitRecordDelete_({id:visitId}).ok,'Visit cleanup failed');require_(planDelete_({id:planId}).ok,'Plan cleanup failed');require_(eventDelete_({id:eventId}).ok,'Event cleanup failed');
-  const formatCell=events.getRange(events.getMaxRows(),3);formatCell.setNumberFormat('General');require_(travelRefreshFreeTextChecks()===1,'CHECKS format drift not detected');formatCell.setNumberFormat('@');require_(travelRefreshFreeTextChecks()===0,'CHECKS format restoration failed');
+  // Native date compatibility is read-only; normal Visit writes retain ISO text.
+  const visitRow=visitRecordRows_(visit).findIndex(r=>String(r[schema.id])===visitId)+2;
+  const visitDate=visit.getRange(visitRow,schema.date+1);const validation=visitDate.getDataValidation();
+  visitDate.clearDataValidations().setNumberFormat('yyyy-mm-dd').setValue(travelSheetDateSerial_(d));SpreadsheetApp.flush();
+  require_(visitDate.getValue() instanceof Date && visitRecordList_().items.find(i=>i.id===visitId).plannedDate===d,'Native Visit cell read failed');
+  visitDate.setNumberFormat('@').setValue(d);if(validation)visitDate.setDataValidation(validation);
+  // Write routes must refresh count and timestamp without the manual refresh function.
+  const noteId='travel-note-'+stamp+'-refresh';
+  const actions=[
+    ['Notes insert',()=>travelNotebook_upsertNote_({id:noteId,title:'test',body:'test'})],
+    ['Notes update',()=>travelNotebook_upsertNote_({id:noteId,title:'12/25',body:'1.5'})],
+    ['Notes Pin',()=>travelNotebook_setPinned_({id:noteId,pinned:'true'})],
+    ['Notes delete',()=>travelNotebook_deleteNote_({id:noteId})],
+    ['Visit upsert',()=>visitRecordUpsert_({id:visitId,place:'test',plannedDate:d,create:'true'})],
+    ['Plan upsert',()=>planUpsert_({id:planId,text:'test',dueDate:d})],
+    ['Event upsert',()=>eventUpsert_({id:eventId,date:d,title:'test',time:'9:30 AM',category:'Appointment'})],
+    ['Visit delete',()=>visitRecordDelete_({id:visitId})],
+    ['Plan delete',()=>planDelete_({id:planId})],
+    ['Event delete',()=>eventDelete_({id:eventId})]
+  ];
+  for(const [label,write] of actions){
+    // Event delete changes grid height, so resolve the last row anew each time.
+    events.getRange(events.getMaxRows(),3).setNumberFormat('General');checks.getRange('B13').setValue(1);SpreadsheetApp.flush();require_(scan()==='STALE',label+' stale indicator failed');
+    require_(write().ok,label+' failed');SpreadsheetApp.flush();require_(scan()===1&&checked() instanceof Date&&checked().getTime()>Date.now()-60000,label+' automatic scan failed');
+    events.getRange(events.getMaxRows(),3).setNumberFormat('@');
+  }
+  require_(travelRefreshFreeTextChecks()===0,'CHECKS format restoration failed');
+  // Test actual trigger creation, idempotence, handler execution and cleanup on
+  // this disposable copy only. No trigger or property is left behind.
+  const props=PropertiesService.getScriptProperties();
+  require_(!props.getProperty(TRAVEL_FORMAT_CHECK_BOOK_PROPERTY_) && !ScriptApp.getProjectTriggers().some(t=>t.getHandlerFunction()==='travelDailyFreeTextCheck'),'Fresh trigger fixture required');
+  try {
+    travelInstallFreeTextCheckTrigger();travelInstallFreeTextCheckTrigger();
+    require_(ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='travelDailyFreeTextCheck'&&t.getEventType()===ScriptApp.EventType.CLOCK).length===1,'Daily trigger not unique');
+    events.getRange(events.getMaxRows(),3).setNumberFormat('General');require_(travelDailyFreeTextCheck()===1&&scan()===1,'Daily handler drift check failed');
+    events.getRange(events.getMaxRows(),3).setNumberFormat('@');require_(travelDailyFreeTextCheck()===0&&scan()===0,'Daily handler restoration failed');
+  } finally {
+    ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='travelDailyFreeTextCheck').forEach(t=>ScriptApp.deleteTrigger(t));
+    props.deleteProperty(TRAVEL_FORMAT_CHECK_BOOK_PROPERTY_);
+  }
+  require_(!ScriptApp.getProjectTriggers().some(t=>t.getHandlerFunction()==='travelDailyFreeTextCheck')&&!props.getProperty(TRAVEL_FORMAT_CHECK_BOOK_PROPERTY_),'Probe trigger cleanup failed');
   // Real bound-sheet flight rebuild and onEdit. Preserve current source data in
   // the copy; use a synthetic missing destination code, with validation removed
   // on the single test cell only so the error can reach the backend.
   const legs=flightLegsSheet_(), h=flightHeaders_(legs), tz=flightAirportTimezones_();
-  const from=Object.keys(tz).find(k=>/^[A-Z]{3}$/.test(k));const to=['ZZZ','QQQ','XXX'].find(k=>!tz[k]);require_(from&&to,'Missing airport fixture unavailable');
+  const from=Object.keys(tz).find(k=>/^[A-Z]{3}$/.test(k));const validTo=Object.keys(tz).find(k=>/^[A-Z]{3}$/.test(k)&&tz[k]!==tz[from]);const to=['ZZZ','QQQ','XXX'].find(k=>!tz[k]);require_(from&&validTo&&to,'Airport fixture unavailable');
   const row=legs.getLastRow()+1;if(row>legs.getMaxRows())legs.insertRowsAfter(legs.getMaxRows(),1);
   const flightId='evt_flight_probe_'+stamp;
   const values=Array(legs.getLastColumn()).fill('');
   const assign=(key,value)=>{require_(h[key]>0,'Missing flight fixture header '+key);values[h[key]-1]=value;};
-  assign('Event ID',flightId);assign('Leg #',1);assign('Flight #','XX1');assign('From',from);assign('To',to);assign('Depart Date',new Date('2027-01-02T00:00:00Z'));assign('Depart Time','09:00');assign('Arrive Date',new Date('2027-01-02T00:00:00Z'));assign('Arrive Time','12:00');
+  assign('Event ID',flightId);assign('Leg #',1);assign('Flight #','XX1');assign('From',from);assign('To',validTo);
+  const depart=new Date('2027-01-02T09:00:00Z'),arrive=new Date('2027-01-02T12:00:00Z');
+  const departDate=travelFormatDate_(depart,'yyyy-MM-dd',tz[from]),departTime=travelFormatDate_(depart,'HH:mm',tz[from]);
+  const arriveDate=travelFormatDate_(arrive,'yyyy-MM-dd',tz[validTo]),arriveTime=travelFormatDate_(arrive,'HH:mm',tz[validTo]);
+  assign('Depart Date',travelSheetDateSerial_(departDate));assign('Depart Time',departTime);assign('Arrive Date',travelSheetDateSerial_(arriveDate));assign('Arrive Time',arriveTime);
   const range=legs.getRange(row,1,1,values.length);range.clearDataValidations();for(const key of ['Depart Date','Arrive Date'])legs.getRange(row,h[key]).setNumberFormat('yyyy-mm-dd');for(const key of ['Depart Time','Arrive Time'])legs.getRange(row,h[key]).setNumberFormat('@');range.setValues([values]);SpreadsheetApp.flush();
-  const checks=book.getSheetByName('CHECKS');
+  rebuildFlightEvent_(flightId);SpreadsheetApp.flush();
+  require_(legs.getRange(row,h['From TZ']).getDisplayValue()===tz[from]&&legs.getRange(row,h['To TZ']).getDisplayValue()===tz[validTo],'Flight airport zones changed');
+  require_(legs.getRange(row,h['Segment Time']).getDisplayValue()==='3h'&&legs.getRange(row,h['Layover After']).getDisplayValue()==='','Flight segment/layover changed');
+  const generated=flightEventRow_(flightId);require_(generated>0&&events.getRange(generated,4).getDisplayValue()===departTime+' → '+arriveTime&&events.getRange(generated,9).getDisplayValue()==='3h','Generated Event time/duration changed');
+  legs.getRange(row,h['To']).setValue(to);SpreadsheetApp.flush();
   try { rebuildFlightEvent_(flightId);throw new Error('Expected flight failure absent'); } catch(e){require_(String(e.message).includes('Missing airport timezone mapping'),'Unexpected rebuild failure');}
   require_(String(checks.getRange('B9').getValue()).includes('Missing airport timezone mapping')&&checks.getRange('B10').getValue() instanceof Date,'Flight error/time missing');
   try {onEdit({range:legs.getRange(row,h['To'])});throw new Error('Expected edit failure absent');} catch(e){require_(String(e.message).includes('Missing airport timezone mapping'),'Unexpected onEdit failure');}
   require_(String(checks.getRange('B11').getValue()).includes('Missing airport timezone mapping')&&checks.getRange('B12').getValue() instanceof Date,'onEdit error/time missing');
-  legs.deleteRow(row);SpreadsheetApp.flush();require_(checks.getRange('B2:B7').getValues().every(r=>r[0]===0),'Existing integrity counts changed');
-  console.log('PASS real temporary copy: literal text, native dates, Visit text date, dual NOTES schema, ordinary Pin, missing-airport rebuild and onEdit error/time, integrity counts zero, 12 string cases, native Event time, format drift/restore');
+  legs.deleteRow(row);flightHardeningDeleteGeneratedEvent_(flightId);SpreadsheetApp.flush();require_(checks.getRange('B2:B7').getValues().every(r=>r[0]===0),'Existing integrity counts changed');require_(travelRefreshFreeTextChecks()===0&&scan()===0,'Final CHECKS count not zero');
+  console.log('PASS real temporary copy: literal text, native dates, Visit text date, dual NOTES schema, ordinary Pin, missing-airport rebuild and onEdit error/time, integrity counts zero, 12 string cases, native Event time, blank-zone fallback, native Visit read, flight valid/error paths, automatic format scan, freshness, daily trigger install/handler/cleanup');
 }

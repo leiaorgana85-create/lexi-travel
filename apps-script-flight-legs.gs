@@ -106,7 +106,7 @@ function flightPseudoUtcMs_(parts) {
 }
 
 function flightRenderedPseudoUtcMs_(date, timeZone) {
-  const rendered = Utilities.formatDate(date, timeZone, 'yyyy-MM-dd HH:mm');
+  const rendered = travelFormatDate_(date, 'yyyy-MM-dd HH:mm', timeZone);
   const match = rendered.match(/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/);
   if (!match) throw new Error('Could not resolve timezone ' + timeZone);
 
@@ -139,7 +139,7 @@ function flightLocalToUtcMs_(dateText, timeText, timeZone) {
     guess += delta;
   }
 
-  const verified = Utilities.formatDate(new Date(guess), timeZone, 'yyyy-MM-dd HH:mm');
+  const verified = travelFormatDate_(new Date(guess), 'yyyy-MM-dd HH:mm', timeZone);
   if (verified !== targetText) {
     throw new Error(
       'Local time does not resolve cleanly in ' + timeZone + ': ' + targetText +
@@ -148,8 +148,8 @@ function flightLocalToUtcMs_(dateText, timeText, timeZone) {
   }
 
   const oneHour = 60 * 60 * 1000;
-  const previous = Utilities.formatDate(new Date(guess - oneHour), timeZone, 'yyyy-MM-dd HH:mm');
-  const next = Utilities.formatDate(new Date(guess + oneHour), timeZone, 'yyyy-MM-dd HH:mm');
+  const previous = travelFormatDate_(new Date(guess - oneHour), 'yyyy-MM-dd HH:mm', timeZone);
+  const next = travelFormatDate_(new Date(guess + oneHour), 'yyyy-MM-dd HH:mm', timeZone);
   if (previous === targetText || next === targetText) {
     throw new Error(
       'Ambiguous DST local time in ' + timeZone + ': ' + targetText +
@@ -543,7 +543,7 @@ function rebuildAllFlightCalculations_() {
 }
 
 function rebuildAllFlightCalculations() {
-  return rebuildAllFlightCalculations_();
+  return travelWriteLock_(rebuildAllFlightCalculations_);
 }
 
 function flightLegsOnEdit_(e) {

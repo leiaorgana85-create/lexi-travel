@@ -27,7 +27,7 @@ function visitRecordDate_(value){
   return s;
 }
 function visitRecordReadDate_(value){
-  if(value instanceof Date)return Utilities.formatDate(value,SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone(),'yyyy-MM-dd');
+  if(value instanceof Date)return travelFormatDate_(value,'yyyy-MM-dd');
   if(typeof value==='number'&&Number.isFinite(value))return new Date(Date.UTC(1899,11,30)+Math.round(value)*86400000).toISOString().slice(0,10);
   return visitRecordDate_(value);
 }
@@ -41,15 +41,16 @@ function visitRecordRows_(sheet){
   const last=sheet.getLastRow();
   if(last<2)return [];
   const rows=sheet.getRange(2,1,last-1,c.width).getValues();
-  const seen=new Set();
+  const seen=new Set(); let repaired=false;
   for(let i=0;i<rows.length;i++){
     const row=rows[i],place=String(row[0]||'').trim();
     let id=String(row[c.id]||'').trim();
     if(!id&&place&&!noteBool_(row[c.deleted])){
-      id='visit-'+Utilities.getUuid();sheet.getRange(i+2,c.id+1).setValue(id);row[c.id]=id;
+      id='visit-'+Utilities.getUuid();sheet.getRange(i+2,c.id+1).setValue(id);row[c.id]=id;repaired=true;
     }
     if(id){visitRecordId_(id);if(seen.has(id))throw Error('Duplicate visit ID');seen.add(id);}
   }
+  if(repaired) travelRefreshFreeTextChecks_();
   return rows;
 }
 function visitRecordItem_(row,c){
@@ -59,7 +60,7 @@ function visitRecordList_(){
   return travelWriteLock_(function(){
     const sheet=visitSheet_(),c=visitRecordSchema_(sheet),rows=visitRecordRows_(sheet);
     return {ok:true,version:2,items:rows.filter(r=>String(r[0]||'').trim()&&r[c.id]&&!noteBool_(r[c.deleted])).map(r=>visitRecordItem_(r,c))};
-  });
+  },false);
 }
 function visitRecordText_(value){
   const s=String(value==null?'':value).trim();

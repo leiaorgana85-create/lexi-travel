@@ -50,7 +50,7 @@ function sortEventsByDate_() {
 
 // Public maintenance helper for a manual one-off sort if needed.
 function sortEventsByDate() {
-  return sortEventsByDate_();
+  return travelWriteLock_(sortEventsByDate_);
 }
 
 function eventFindRow_(sheet, id) {

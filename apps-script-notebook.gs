@@ -48,11 +48,7 @@ function travelNotebook_iso_(value) {
   if (Object.prototype.toString.call(value) === '[object Date]' && !isNaN(value)) return value.toISOString();
   return String(value);
 }
-function travelNotebook_withWriteLock_(fn) {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(15000);
-  try { return fn(); } finally { lock.releaseLock(); }
-}
+function travelNotebook_withWriteLock_(fn) { return travelWriteLock_(fn); }
 function travelNotebook_seenKey_(id) { return TRAVEL_NOTEBOOK_SEEN_PREFIX + travelNotebook_hash_(String(id || '').trim()); }
 function travelNotebook_rememberIds_(ids) {
   const values = (Array.isArray(ids) ? ids : []).map(id=>String(id||'').trim()).filter(Boolean);

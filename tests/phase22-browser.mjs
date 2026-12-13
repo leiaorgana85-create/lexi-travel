@@ -14,7 +14,11 @@ try{for(const [engineName,engine] of [['chromium',chromium],['webkit',webkit]]){
    // Make both versions use the same fully settled paint, without changing app CSS.
    await page.addStyleTag({content:'*{transition:none!important;animation:none!important}'});
    await page.evaluate(async()=>{await document.fonts.ready;await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))});
-   const filename=path.join(output,engineName+'-'+version+'-'+name+'.png');return page.screenshot({path:filename,animations:'disabled'});
+   const filename=path.join(output,engineName+'-'+version+'-'+name+'.png');
+   const component=page.locator(name.startsWith('visit-')?'#visitListBody':'#notesList');
+   const bytes=await component.screenshot({path:filename,animations:'disabled'});
+   if(!baselineOnly&&name.startsWith('notes-'))await page.screenshot({path:filename.replace('.png','-full.png'),animations:'disabled'});
+   return bytes;
  };
  const drag=async(selector,dx,dy=0,ms=40,shellSelector='.note-row-shell',surfaceSelector='.note-card')=>page.locator(selector).first().evaluate(async(el,{dx,dy,ms,shellSelector,surfaceSelector})=>{
    const shell=el.closest(shellSelector),row=shell?.querySelector(surfaceSelector),r=el.getBoundingClientRect(),x=r.x+10,y=r.y+r.height/2;
@@ -22,17 +26,18 @@ try{for(const [engineName,engine] of [['chromium',chromium],['webkit',webkit]]){
    send('touchstart',0,0);const frames=[];for(let i=1;i<=4;i++){await new Promise(r=>setTimeout(r,ms/4));const prevented=send('touchmove',dx*i/4,dy*i/4);frames.push({transform:row?.style.transform||'',prevented})}send('touchend',dx,dy);return {frames,revealed:!!shell?.classList.contains('revealed'),inline:row?.style.transform||''};
  },{dx,dy,ms,shellSelector,surfaceSelector});
  await tab('visitView');await page.locator('.visit-place-name').first().waitFor();const visitList=await shot('visit-list');const visitDrag=await drag('.visit-place-name',-90,0,40,'.visit-row-shell','.visit-record');assert(visitDrag.revealed,'Visit swipe must reveal before capture');assert.equal(visitDrag.inline,'');await page.locator('.visit-row-shell.revealed .visit-row-delete').waitFor({state:'visible'});const visitSwipe=await shot('visit-swipe');assert.equal(await page.locator('.visit-row-shell.revealed .visit-record').evaluate(e=>new DOMMatrixReadOnly(getComputedStyle(e).transform).m41),-76);
- if(version==='after'){for(const [name,bytes] of [['visit-list',visitList],['visit-swipe',visitSwipe]]){const before=fs.readFileSync(path.join(output,engineName+'-before-'+name+'.png'));const hash=b=>createHash('sha256').update(b).digest('hex');const result={engine:engineName,mode:baselineOnly?'v1.21-self':'v1.21-v1.22',image:name,before:hash(before),after:hash(bytes),identical:bytes.equals(before)};reports.push(result);console.log(JSON.stringify(result));assert(result.identical,engineName+' '+name+' must be byte-identical')}}
+ const compare=(name,bytes)=>{const before=fs.readFileSync(path.join(output,engineName+'-before-'+name+'.png'));const hash=b=>createHash('sha256').update(b).digest('hex');const result={engine:engineName,mode:baselineOnly?'v1.21-self':'v1.21-v1.22',image:name,before:hash(before),after:hash(bytes),identical:bytes.equals(before)};reports.push(result);console.log(JSON.stringify(result));assert(result.identical,engineName+' '+name+' must be byte-identical')};
+ if(version==='after'){compare('visit-list',visitList);compare('visit-swipe',visitSwipe)}
+ await tab('notesView');await page.locator('#notesList .note-title').filter({hasText:'Sample note'}).waitFor();const notesList=await shot('notes-list');
+ if(version==='before'||baselineOnly){const baselineDrag=await drag('#notesList .note-main',-90);assert(!baselineDrag.revealed);const notesSwipe=await shot('notes-swipe');if(baselineOnly&&version==='after'){compare('notes-list',notesList);compare('notes-swipe',notesSwipe)}}
  if(baselineOnly){assert.deepEqual(errors,[]);await context.close();continue;}
- await tab('notesView');await page.locator('#notesList .note-title').filter({hasText:'Sample note'}).waitFor();await shot('notes-list');
- if(version==='before'){const baselineDrag=await drag('#notesList .note-main',-90);assert(!baselineDrag.revealed);await shot('notes-swipe');}
  if(version==='after'){
  assert.equal(await page.locator('#lockedGate,#pinDialog,.lock-card-btn,.delete-card-btn').count(),0);
  // All active records are unlocked; title/body search is intentionally local.
  const search=page.locator('#searchInput'),title=page.locator('#notesList .note-row-shell .note-title');
  const beforeSearch=await page.evaluate(()=>[...window.fixtureCalls]);
  for(const query of ['Sample','body']){await search.fill(query);assert.equal(await title.count(),1);assert.equal(await title.textContent(),'Sample note');assert.equal(await page.locator('#notesList .note-card').count(),1);await page.waitForTimeout(500);assert.deepEqual(await page.evaluate(()=>[...window.fixtureCalls]),beforeSearch,'search must send no API request')}
- await search.fill('');await search.evaluate(e=>e.blur());assert.equal(await page.locator('#notesList .note-card').count(),2);assert.deepEqual(await page.evaluate(()=>[...window.fixtureCalls]),beforeSearch);console.log('PASS '+engineName+' local Notes title and body search; zero requests');
+ await search.fill('no-matching-fixture');assert.equal(await title.count(),0);assert.equal(await page.locator('#notesList .note-card').count(),0);await search.fill('');await search.evaluate(e=>e.blur());assert.equal(await page.locator('#notesList .note-card').count(),2);assert.deepEqual(await page.evaluate(()=>[...window.fixtureCalls]),beforeSearch);console.log('PASS '+engineName+' local Notes title and body search; zero requests');
  const selector='#notesList .note-row-shell .note-main';let d=await drag(selector,-56,2,800);assert(d.revealed);assert.equal(d.frames[1].transform,'translateX(-28px)');assert.equal(d.inline,'');await shot('notes-swipe');
  await drag(selector,90);d=await drag(selector,-20,1,160);assert(!d.revealed);assert(d.frames.some(f=>f.transform));assert.equal(d.inline,'');
  d=await drag(selector,-6,90,160);assert(!d.revealed);assert(d.frames.every(f=>!f.prevented&&!f.transform));

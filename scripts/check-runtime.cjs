@@ -10,3 +10,9 @@ const tests=files.filter(x=>x.startsWith('tests/')&&/\.(?:mjs|cjs|js)$/.test(x))
 validate(files,tests);assert.throws(()=>validate([...files,'orphan-fixture.js'],tests),/Orphan runtime/);assert.throws(()=>validate(files,[['bad fixture',"source('retired-fixture.js')"]]),/targets unloaded/);console.log('PASS runtime inventory, shell completeness, literal test targets and negative guards');
 
 const notesApp=fs.readFileSync('notebook/app.js','utf8'),notesTransport=fs.readFileSync('notebook/write-transport.js','utf8');assert(!/id="(?:lockedGate|pinDialog|unlockBtn|pinInput)"/.test(html));assert(!/\b(?:askPin|toggleLock|unlockActive|sessionPin|pinConfigured)\b/.test(notesApp));assert(!/params\.get\(['"]pin['"]\)|action === ['"](?:lock|setpin)['"]/.test(notesTransport));assert(loaded.has('notebook/row-swipe.js')&&shell.has('notebook/row-swipe.js'));console.log('PASS retired Notes PIN UI/transport absent; shared swipe loaded and precached');
+
+// A second renderer assignment can race the enhanced Country Days installation.
+const countryAssignments=[...loaded].filter(f=>f.endsWith('.js')).flatMap(f=>[...fs.readFileSync(f,'utf8').matchAll(/\brenderCountries\s*=(?!=)/g)].map(()=>f));
+assert.deepEqual(countryAssignments,['country-fast.js'],'Exactly one loaded runtime renderer assignment must exist');
+assert(!/\bsetTimeout\s*\(/.test(fs.readFileSync('country-fast.js','utf8')),'Country Days renderer installation must not depend on a timer');
+console.log('PASS sole synchronous Country Days renderer');

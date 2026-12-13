@@ -16,6 +16,7 @@ try {
   const items=[{id:'visit-fixture-1234',place:'Fixture place',visited:false}];
   w.fetch=async()=>{calls++;if(mode==='headers')return new Promise(()=>{});return {status:200,statusText:'OK',ok:true,text:()=>mode==='body'?new Promise(()=>{}):mode==='hold'?new Promise(resolve=>release=()=>resolve(JSON.stringify({ok:true,version:2,items}))):Promise.resolve(JSON.stringify({ok:true,version:2,items}))}};
   w.eval(source('offline.js'));
+  w.eval(source('notebook/row-swipe.js'));
   w.eval(`const KEY_STORAGE='lexiTravelApiKey',API_URL=${JSON.stringify(API)};`+source('visit-list.js').replaceAll('Date.now()', 'window.testNow()'));
   // First open while the preload body is incomplete must share the same request.
   [...timers.values()].find(t=>t.ms===1800).fn();await turn();
@@ -40,6 +41,7 @@ try {
   reopened.localStorage.setItem('lexiTravelApiKey','synthetic-secret');
   reopened.localStorage.setItem(cache,w.localStorage.getItem(cache));
   reopened.fetch=async()=>({ok:true,json:async()=>({ok:true,version:2,items})});
+  reopened.eval(source('notebook/row-swipe.js'));
   reopened.eval(`const KEY_STORAGE='lexiTravelApiKey',API_URL=${JSON.stringify(API)};`+source('visit-list.js'));
   assert(reopened.document.querySelector('#visitListBody input'),'saved rows must exist synchronously on relaunch');
   await turn();

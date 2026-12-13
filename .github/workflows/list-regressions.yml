@@ -61,3 +61,15 @@ jobs:
           name: travel-phase20-evidence
           path: ${{ runner.temp }}/travel-phase20-evidence
           if-no-files-found: warn
+      - name: Verify v1.22 Notes swipe and exact Visit screenshot parity
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/list-test-deps/node_modules/playwright
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/travel-v121" c6bbbd7d7c57d10bd9599b15a98ebd60a207532a
+          node tests/phase22-browser.mjs "$RUNNER_TEMP/travel-v121" "$RUNNER_TEMP/travel-phase22-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: travel-phase22-evidence
+          path: ${{ runner.temp }}/travel-phase22-evidence
+          if-no-files-found: error

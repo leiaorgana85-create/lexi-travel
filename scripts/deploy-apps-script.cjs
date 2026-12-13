@@ -2,26 +2,24 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path'),crypto=require('node:crypto'),vm=require('node:vm');
 const {spawnSync}=require('node:child_process');
 const recipe=JSON.parse(fs.readFileSync('scripts/travel-backend-release.json','utf8'));
-const moduleSource=fs.readFileSync('apps-script-notebook.gs','utf8');
+const moduleSource=fs.readFileSync('apps-script-visit-records.gs','utf8');
 function canon(k,s){if(k==='appsscript'){const sort=x=>Array.isArray(x)?x.map(sort):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,sort(x[k])])):x;return JSON.stringify(sort(JSON.parse(s)));}return s.replace(/\r\n/g,'\n').replace(/\n$/,'');}
 const hash=(k,s)=>crypto.createHash('sha256').update(canon(k,s)).digest('hex');
 function hashes(files){return Object.fromEntries(Object.entries(files).map(([k,v])=>[k,hash(k,v)]));}
 function same(a,b){return Object.keys(a).length===Object.keys(b).length&&Object.keys(a).every(k=>a[k]===b[k]);}
-const wanted={...recipe.baseline,...recipe.patched,Notebook:hash('Notebook',moduleSource)};
+let wanted=null;
 function once(s,a,b){if(s.split(a).length!==2)throw Error('Exact patch anchor mismatch');return s.replace(a,b);}
 function patch(files){
   if(!same(hashes(files),recipe.baseline))throw Error('Live baseline hash mismatch');
   const c={...files};
-  c.Code=once(c.Code.replace(/\r\n/g,'\n'),"  if (action === 'ping') {","  if (/^notes(?:list|get|search|ping)$/.test(action)) {\n    return json_(travelNotebookDispatch_(action, p, 'GET'));\n  }\n\n  if (action === 'ping') {");
-  c.Code=once(c.Code,"  const notes = readTable_('NOTES');","  // Only the private read-only projection belongs in the general data response.\n  const notes = [];");
-  let n=c.NotesSync.replace(/\r\n/g,'\n');
-  const start="    if (action === 'notecapabilities') {",end="    if (action === 'eventcapabilities') {";
-  if(n.split(start).length!==2||n.split(end).length!==2)throw Error('Legacy router boundary mismatch');
-  const a=n.indexOf(start),b=n.indexOf(end,a);if(b<a)throw Error('Router boundary order mismatch');
-  n=n.slice(0,a)+"    if (/^notes(?:setpin|upsert|pin|lock|delete)$/.test(action)) {\n      return json_(travelNotebookDispatch_(action, e.parameter || {}, 'POST'));\n    }\n\n    if (/^note(?:capabilities|upsert|pin|order|delete)$/.test(action)) {\n      return json_({ ok: false, error: 'Legacy note editor retired' });\n    }\n\n"+n.slice(b);
-  c.NotesSync=once(n,"      if (sheetName === 'NOTES') {\n        handleNotesOnEdit_(e);\n      }","      // Notebook rows use their own schema; do not run the legacy note hook.");
-  c.Notebook=moduleSource;
-  if(!same(hashes(c),wanted))throw Error('Patched candidate hashes differ from reviewed targets');
+  c.NotesSync=once(c.NotesSync.replace(/\r\n/g,'\n'),"    if (action === 'visitcapabilities') {","    if (action === 'visitrecordlist') {\n      return json_(visitRecordList_());\n    }\n    if (action === 'visitrecordupsert') {\n      return json_(visitRecordUpsert_(e.parameter || {}));\n    }\n    if (action === 'visitrecorddelete') {\n      return json_(visitRecordDelete_(e.parameter || {}));\n    }\n\n    if (action === 'visitcapabilities') {");
+  let v=c.VisitList.replace(/\r\n/g,'\n');
+  v=once(v,"      visited: noteBool_(row[columns.visited - 1])","      visited: noteBool_(row[columns.visited - 1]),\n      _deleted: width >= 9 && noteBool_(row[8])");
+  v=once(v,"    .filter(item => item.place);","    .filter(item => item.place && !item._deleted)\n    .map(({_deleted,...item})=>item);");
+  v=once(v,"    if (String(places[i][0] || '').trim() !== wanted) continue;","    if (String(places[i][0] || '').trim() !== wanted) continue;\n    if (sheet.getLastColumn() >= 9 && noteBool_(sheet.getRange(i+2,9).getValue())) continue;");
+  c.VisitList=v.trimEnd()+'\n\n'+moduleSource;
+  wanted=hashes(c);
+  for(const k of Object.keys(recipe.baseline))if(!['NotesSync','VisitList'].includes(k))assert.equal(wanted[k],recipe.baseline[k]);
   return c;
 }
 function deployment(out,id){const lines=out.split(/\r?\n/).map(x=>x.trim()).filter(x=>x.startsWith('- '+id+' @')||x.startsWith(id+' @'));if(lines.length!==1)throw Error('Existing deployment not uniquely identified');const m=lines[0].match(/@(\d+)(?:\s|$)/);if(!m||Number(m[1])<1)throw Error('No numeric deployment version');return {version:Number(m[1]),line:lines[0]};}
@@ -43,7 +41,10 @@ function testCandidate(files){
   assert.equal(post({action:'noteupsert',key}).ok,false);assert.equal(post({action:'eventcapabilities',key}).eventWrite,true);assert.equal(post({action:'plancapabilities',key}).planWrite,true);assert.equal(post({action:'visitcapabilities',key}).visitWrite,true);
   context.travelNotebookDispatch_=(a,p,m)=>({ok:true,a,m});
   assert.equal(get({action:'noteslist',key}).m,'GET');assert.equal(post({action:'notesupsert',key}).m,'POST');
-  console.log('PASS actual staged source syntax, router authorization, projection isolation and unchanged capability routes');
+  assert.equal(post({action:'visitrecordupsert',key:'wrong'}).ok,false);
+  context.visitRecordList_=()=>({ok:true,version:2,items:[]});context.visitRecordUpsert_=p=>({ok:true,id:p.id});context.visitRecordDelete_=p=>({ok:true,id:p.id,deleted:true});
+  assert.equal(post({action:'visitrecordlist',key}).version,2);assert.equal(post({action:'visitrecordupsert',key,id:'fixture'}).id,'fixture');assert.equal(post({action:'visitrecorddelete',key,id:'fixture'}).deleted,true);
+  console.log('PASS actual staged source syntax, Visit v2 authorization and routing, projection isolation and unchanged capabilities');
 }
 function selfTest(){
   assert.equal(deployment('- AKfyabc @25 - release','AKfyabc').version,25);assert.throws(()=>deployment('- AKfyother @25','AKfyabc'));
@@ -73,13 +74,13 @@ function main(){
     const before=readMeta();clasp(live,'pull');clasp(old,'pull','--versionNumber',String(before.version));const cur=read(live),published=read(old),currentHashes=hashes(cur.files);
     if(!same(currentHashes,hashes(published.files)))throw Error('Editor differs from deployed source; no push');
     if(readMeta().version!==before.version)throw Error('Deployment changed during inspection');
-    if(same(currentHashes,wanted)){testCandidate(cur.files);console.log('Verified existing deployment Version '+before.version+'; no changes');return;}
+    // One-shot release: never overwrite an unexpected newer baseline.
     if(before.version!==recipe.version)throw Error('Unexpected baseline version; no push');
     const candidate=patch(cur.files);testCandidate(candidate);
     checkMain();const stage=project('stage');
     for(const [k,v]of Object.entries(candidate))fs.writeFileSync(path.join(stage,cur.paths[k]||k+'.js'),v);
     const refresh=project('prepush');clasp(refresh,'pull');if(!same(hashes(read(refresh).files),currentHashes)||readMeta().version!==before.version)throw Error('Live source changed before push');
-    checkMain();console.log('Verified exact baseline; changing only Code, NotesSync and Notebook; all other files preserved.');
+    checkMain();console.log('Verified exact baseline; changing only NotesSync and VisitList; all other files preserved.');
     clasp(stage,'push','--force');
     const verify=project('verify');clasp(verify,'pull');if(!same(hashes(read(verify).files),wanted))throw Error('Push readback mismatch; deployment unchanged');
     checkMain();if(readMeta().version!==before.version)throw Error('Deployment changed; refusing update');

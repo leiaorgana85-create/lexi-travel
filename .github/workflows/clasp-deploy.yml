@@ -5,6 +5,7 @@ on:
       - 'scripts/deploy-apps-script.cjs'
       - 'scripts/travel-backend-release.json'
       - 'apps-script-notebook.gs'
+      - 'apps-script-visit-records.gs'
       - '.github/workflows/clasp-deploy.yml'
       - 'tests/notebook-backend.cjs'
   push:
@@ -13,6 +14,7 @@ on:
       - 'scripts/deploy-apps-script.cjs'
       - 'scripts/travel-backend-release.json'
       - 'apps-script-notebook.gs'
+      - 'apps-script-visit-records.gs'
       - '.github/workflows/clasp-deploy.yml'
   workflow_dispatch:
 permissions:
@@ -30,6 +32,7 @@ jobs:
           node-version: '22'
       - run: node scripts/deploy-apps-script.cjs --self-test
       - run: node tests/notebook-backend.cjs
+      - run: node tests/visit-records-backend.cjs
       - run: node scripts/deploy-apps-script.cjs
       - run: |
           if DEPLOY_ENABLED=true node scripts/deploy-apps-script.cjs; then exit 1; fi

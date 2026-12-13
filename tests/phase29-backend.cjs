@@ -73,6 +73,14 @@ function testPlanEventFlight(source=publicSource()){
   for(const c of [3,6,7,8]){assert.equal(tables.EVENTS[er-1][c-1],v);assert.equal(formats['EVENTS:'+er+':'+c],'@');}
   assert.equal(tables.EVENTS[er-1][1],46389);assert.equal(tables.EVENTS[er-1][3],9.5/24);assert.notEqual(formats['EVENTS:'+er+':4'],'@');
  }
+ // Normal app writes must not physically sort the EVENTS table. Manual sort remains available.
+ const originalSort=ctx.sortEventsByDate_;let sortCalls=0;
+ ctx.sortEventsByDate_=()=>{sortCalls++;return originalSort();};
+ assert.equal(ctx.eventUpsert_({id:'nosort-test',date:'2027-01-01',title:'test'}).ok,true);
+ assert.equal(ctx.eventUpsert_({id:'nosort-test',date:'2027-01-02',title:'updated'}).ok,true);
+ assert.equal(ctx.eventDelete_({id:'nosort-test'}).ok,true);assert.equal(sortCalls,0);
+ assert(!/\bsortEventsByDate_\s*\(/.test(String(ctx.calendarViewAppointmentOnEdit_)));
+ ctx.sortEventsByDate();assert.equal(sortCalls,1);ctx.sortEventsByDate_=originalSort;
  // Generated flight writes also use the same formatting guard before writing.
  const flightRow=ctx.flightCreateEvent_('evt_flight_text_fixture',{displayRoute:'12/25',from:'AAA',to:'BBB'});assert.equal(tables.EVENTS[flightRow-1][2],'12/25');assert.equal(formats['EVENTS:'+flightRow+':3'],'@');
  // The CHECKS guard counts failing columns over used rows only, not cells or spare rows.

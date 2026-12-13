@@ -122,7 +122,6 @@ function eventUpsert_(p) {
     sheet.getRange(targetRow,6,1,3).setNumberFormat('@');
     sheet.getRange(targetRow, 1, 1, 8).setValues([values]);
     travelVerifyFreeTextFormats_(sheet,targetRow,[3,6,7,8]);
-    sortEventsByDate_();
     SpreadsheetApp.flush();
 
     return { ok: true, id: id };
@@ -144,8 +143,6 @@ function eventDelete_(p) {
     }
 
     sheet.deleteRow(row);
-    SpreadsheetApp.flush();
-    sortEventsByDate_();
     SpreadsheetApp.flush();
 
     return { ok: true, id: id, deleted: true };

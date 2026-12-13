@@ -520,8 +520,6 @@ function calendarViewAppointmentOnEdit_(e) {
     events.getRange(targetRow, 2).setNumberFormat('yyyy-mm-dd');
     travelVerifyFreeTextFormats_(events,targetRow,[3,6,7,8]);
 
-    sortEventsByDate_();
-
     sheet.getRangeList([
       CALENDAR_VIEW_APPOINTMENT_FORM_.dateCell,
       CALENDAR_VIEW_APPOINTMENT_FORM_.timeCell,

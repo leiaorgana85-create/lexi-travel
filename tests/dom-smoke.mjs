@@ -20,7 +20,7 @@ win.fetch=async(input,init={})=>{const url=new URL(String(input));if(url.origin=
  else if(a.endsWith('capabilities'))data={ok:true,eventWrite:true,planWrite:true,noteWrite:true,noteOrder:true};
  else if(a==='planlist')data={ok:true,items:plan.filter(x=>!p.get('month')||x.Month===p.get('month'))};
  else if(a==='shoppinglist')data={ok:true,items:[{product:'Item',store:'Store',bought:false}]};
- else if(a==='visitlist')data={ok:true,items:[{place:'Place',area:'Area',visited:false}]};
+ else if(a==='visitrecordlist')data={ok:true,version:2,items:[{id:'visit-fixture-1234',place:'Place',area:'Area',visited:false,plannedDate:''}]};
  else if(a==='eventupsert'){events=events.filter(x=>x.ID!==p.get('id'));events.push({ID:p.get('id'),Date:p.get('date'),Title:p.get('title'),Time:p.get('time'),Category:p.get('category')});}
  else if(a==='eventdelete')events=events.filter(x=>x.ID!==p.get('id'));
  else if(a==='planupsert'){plan=plan.filter(x=>x.ID!==p.get('id'));plan.push({ID:p.get('id'),Month:p.get('month'),Text:p.get('text'),'Due Date':p.get('dueDate'),Completed:p.get('completed')==='true'});}

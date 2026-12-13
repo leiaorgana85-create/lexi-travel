@@ -27,6 +27,7 @@ jobs:
           node tests/sync-regressions.cjs
           node tests/calendar-delete-race.cjs
           node tests/notebook-backend.cjs
+          node tests/visit-records-backend.cjs
       - name: Check cold loads, reopen, resume, cache restoration
         env:
           HAPPY_DOM_MODULE: ${{ runner.temp }}/list-test-deps/node_modules/happy-dom/lib/index.js
@@ -35,6 +36,7 @@ jobs:
           node tests/performance.mjs
           node tests/dom-smoke.mjs
           node tests/notebook-smoke.mjs
+          node tests/visit-records-smoke.mjs
 
       - name: Install real browser test dependency
         run: |

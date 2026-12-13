@@ -52,4 +52,16 @@ await win.lexiNotesRetryPendingWrites();assert.equal(notes.length,beforeRecovery
 const recovered=notes.find(n=>n.Title===originalTitle);assert(recovered&&/^travel-note-/.test(recovered.ID));assert.equal(recovered.Body,originalBody);
 await win.lexiNotesRetryPendingWrites();assert.equal(notes.length,beforeRecovery+1);assert.equal(writes.filter(w=>w.action==='upsert'&&w.id===recovered.ID).length,1);
 assert.deepEqual(JSON.parse(win.localStorage.getItem('lexiTravelNoteDraftsV1')||'{}'),{});
+// A protected legacy draft must not be exposed as a new unlocked note.
+win.localStorage.setItem('lexiTravelProtectedNotesV1',JSON.stringify(['protected-fixture']));
+win.localStorage.setItem('lexiTravelNoteDraftsV1',JSON.stringify({'protected-fixture':{Title:'Protected fixture',Body:'Private fixture',savedAt:2,_syncedAt:1}}));
+await win.lexiNotesRetryPendingWrites();assert.equal(notes.length,beforeRecovery+1);assert(JSON.parse(win.localStorage.getItem('lexiTravelNoteDraftsV1'))['protected-fixture']);
+win.localStorage.removeItem('lexiTravelProtectedNotesV1');
+// A restart between recording the recovery ID and clearing the legacy source
+// must reuse the already durable native entry.
+const restartId='travel-note-fixture-restart';
+win.localStorage.setItem('lexiTravelNoteDraftsV1',JSON.stringify({'restart-fixture':{Title:'Restart fixture',Body:'Exact restart body',savedAt:2,_syncedAt:1,_nativeRecoveryId:restartId}}));
+win.localStorage.setItem('lexiNotesPendingUpsertsV1',JSON.stringify({[restartId]:{id:restartId,title:'Restart fixture',body:'Exact restart body',pinned:false,locked:false,_pendingToken:'fixture-token'}}));
+await win.lexiNotesRetryPendingWrites();await win.lexiNotesRetryPendingWrites();assert.equal(notes.filter(n=>n.ID===restartId).length,1);assert.equal(writes.filter(w=>w.action==='upsert'&&w.id===restartId).length,1);
+assert.deepEqual(JSON.parse(win.localStorage.getItem('lexiTravelNoteDraftsV1')||'{}'),{});
 await win.happyDOM.close();console.log('PASS native single-key Notes UI, checklist, edit, pin, protected linked projection');

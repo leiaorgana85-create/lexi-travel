@@ -56,6 +56,14 @@
       const cacheRaw=localStorage.getItem('lexiTravelNotesCacheV1');
       const cached=cacheRaw===null?[]:JSON.parse(cacheRaw);
       const base=Array.isArray(cached)?cached:[];
+      const protectedIds=JSON.parse(localStorage.getItem('lexiTravelProtectedNotesV1')||'[]');
+      if(!Array.isArray(protectedIds))return false;
+      const protectedSet=new Set(protectedIds.map(String));
+      // Do not overwrite corrupt native queue storage during recovery.
+      for(const storage of [PENDING_STORAGE,DELETE_STORAGE]){
+        const pending=JSON.parse(localStorage.getItem(storage)||'{}');
+        if(!pending||typeof pending!=='object'||Array.isArray(pending))return false;
+      }
       for(const [oldId,draft] of Object.entries(drafts)){
         if(!draft||typeof draft!=='object')continue;
         if(draft._syncedAt&&Number(draft.savedAt||0)<=Number(draft._syncedAt)&&!draft._localDeleted)continue;
@@ -66,7 +74,7 @@
           const deletes=readPendingDeletes();
           if(!deletes[oldId]){deletes[oldId]={token:pendingToken(),locked:isTrue(source.Locked)};localStorage.setItem(DELETE_STORAGE,JSON.stringify(deletes))}
         }else{
-          if(typeof source.Title!=='string'||typeof source.Body!=='string'||isTrue(source.Locked)||/\bread[- ]?only\b/i.test(String(source.Category||'')))continue;
+          if(protectedSet.has(oldId)||typeof source.Title!=='string'||typeof source.Body!=='string'||isTrue(source.Locked)||/\bread[- ]?only\b/i.test(String(source.Category||'')))continue;
           const id=draft._nativeRecoveryId||noteId();
           if(!draft._nativeRecoveryId){
             draft._nativeRecoveryId=id;

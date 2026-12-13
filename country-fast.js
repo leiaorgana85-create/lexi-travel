@@ -200,7 +200,7 @@ setTimeout(() => {
       let shown = 0;
       for (const { country, allDates } of entries) {
         const yearDates = allDates.filter(key => key.startsWith(`${year}-`));
-        if (!yearDates.length && !enabled(country.Enabled)) continue;
+        if (!yearDates.length) continue;
         const ranges = countryStayRanges(yearDates);
         const used = yearDates.length;
         const calendarLimit = enabled(country.Enabled) ? Number(country['Calendar Year Limit'] || 0) : 0;
@@ -284,7 +284,7 @@ setTimeout(() => {
       if (!shown) {
         const empty = document.createElement('div');
         empty.className = 'country-stay-row empty';
-        empty.textContent = 'No recorded or planned stays';
+        empty.textContent = 'No stays recorded';
         list.append(empty);
       }
     }

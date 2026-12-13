@@ -11,7 +11,7 @@ function storage(seed={}){let m=new Map(Object.entries(seed));return {getItem:k=
  await Promise.all([allMonth.window.lexiPlanRetryPendingWrites(),allMonth.window.lexiPlanRetryPendingWrites()]);assert.deepEqual(allMonthCalls,['2030-01','2030-02','2030-04']);out.push({test:'reconnect-all-dirty-months-and-deletes-single-flight',passed:true});
  // An authoritative empty response removes clean cached records.
  let saved=[{id:'previously-synced',text:'Removed in Sheet',_dirty:false}],uploads=[];
- const planCtx={refreshPromises:new Map(),localStorage:storage({key:'fixture'}),KEY_STORAGE:'key',setSyncState:()=>{},ensureSyncCapability:async()=>true,postAction:async()=>({ok:true,items:[]}),itemsForMonth:()=>saved,remoteItemToLocal:x=>x,readDeleted:()=>({}),readConfirmedDeletes:()=>({}),writeMonth:(m,x)=>saved=x,syncUpsert:async(m,id)=>{uploads.push(id);return true},syncDelete:async()=>true};
+ const planCtx={refreshPromises:new Map(),localStorage:storage({key:'fixture'}),KEY_STORAGE:'key',setSyncState:()=>{},ensureSyncCapability:async()=>true,readPlanSnapshot:async()=>({ok:true,items:[]}),itemsForMonth:()=>saved,remoteItemToLocal:x=>x,readDeleted:()=>({}),readConfirmedDeletes:()=>({}),writeMonth:(m,x)=>saved=x,syncUpsert:async(m,id)=>{uploads.push(id);return true},syncDelete:async()=>true};
  vm.createContext(planCtx);vm.runInContext(func('plan-ui.js','refreshMonthFromSheets'),planCtx);await planCtx.refreshMonthFromSheets('2026-10');
  assert.equal(uploads.length,0);assert.equal(saved.length,0);out.push({test:'plan-remote-removal-stays-removed',passed:true,remoteItems:0,localDirty:false,upserted:uploads});
  // Unsaved offline tasks must remain retryable.
@@ -44,7 +44,7 @@ function storage(seed={}){let m=new Map(Object.entries(seed));return {getItem:k=
  const staleCtx={
   refreshPromises:new Map(),localStorage:storage({key:'fixture'}),KEY_STORAGE:'key',
   setSyncState:()=>{},ensureSyncCapability:async()=>true,
-  postAction:async()=>({ok:true,items:[{id:'ghost',text:'Deleted task',_dirty:false}]}),
+  readPlanSnapshot:async()=>({ok:true,items:[{Month:'2026-11',id:'ghost',text:'Deleted task',_dirty:false}]}),
   itemsForMonth:()=>visibleGhost,remoteItemToLocal:x=>x,
   readDeleted:()=>({...pendingPlanDeletes}),readConfirmedDeletes:()=>({...confirmedPlanDeletes}),
   writeMonth:(month,items)=>{visibleGhost=items},
@@ -55,13 +55,13 @@ function storage(seed={}){let m=new Map(Object.entries(seed));return {getItem:k=
  assert.equal(visibleGhost.length,0,'Stale list must not reinsert deleted item');
  assert.equal(ghostUpserts.length,0,'Stale item must not be written back');
  out.push({test:'stale-plan-list-does-not-resurrect-confirmed-delete',passed:true});
- assert(!src('index.html').includes('<script src="plan-calendar.js'), 'Calendar must not load Plan to-do presentation');
+ assert(!src('index.html').includes('<script src="plan-calendar.'+'js'), 'Calendar must not load Plan to-do presentation');
  out.push({test:'plan-to-dos-not-loaded-in-calendar',passed:true});
- // Acknowledged local edits must yield to the canonical response.
- const noteCtx={appData:{notes:[{ID:'note1',Title:'New from Sheet',Body:'Canonical new body'}]},readDrafts:()=>({note1:{Title:'Old local title',Body:'Old body',savedAt:1,_syncedAt:1,_confirmedAt:2}}),isReadOnlyNote:()=>false,writeDrafts:()=>{}};
- vm.createContext(noteCtx);vm.runInContext(func('notes-ui.js','mergeLocalState'),noteCtx);noteCtx.mergeLocalState(3);assert(noteCtx.appData.notes[0].Title==='New from Sheet');out.push({test:'synced-note-draft-yields-to-sheet',passed:true,renderedTitle:noteCtx.appData.notes[0].Title});
- // A read begun before a save acknowledgement cannot erase that saved edit.
- noteCtx.appData.notes=[{ID:'note1',Title:'Stale server snapshot',Body:'Old'}];noteCtx.mergeLocalState(1);assert.equal(noteCtx.appData.notes[0].Title,'Old local title');out.push({test:'pre-acknowledgement-read-keeps-local-edit',passed:true});
+ // Current notebook merge: canonical clean data, pending edits and deletion tombstones.
+ let draft={},removed=false;const noteCtx={cleanTitle:x=>x,readPending:()=>draft,locallyDeleted:()=>removed,isBlankNote:()=>false,isTrue:x=>x===true,writePending:p=>draft=p};
+ vm.createContext(noteCtx);vm.runInContext(func('notebook/app.js','mergePending'),noteCtx);
+ const canonical=[{ID:'fixture',Title:'Canonical',Body:'Sheet'}];assert.equal(noteCtx.mergePending(canonical)[0].Title,'Canonical');
+ draft={fixture:{id:'fixture',title:'Pending',body:'Local'}};assert.equal(noteCtx.mergePending(canonical)[0].Title,'Pending');removed=true;assert.equal(noteCtx.mergePending(canonical).length,0);out.push({test:'live-notebook-merge-preserves-pending-and-tombstone',passed:true});
  // Display-only thyroid projection: medication sections omitted only from the read-only Thyroid Labs note.
  const thyroidCtx={};
  vm.createContext(thyroidCtx);
@@ -75,25 +75,14 @@ function storage(seed={}){let m=new Map(Object.entries(seed));return {getItem:k=
  assert.deepEqual(project(thyroidCtx.noteDisplayBlocks({ID:'thyroid-labs',Category:'Regular'},[labs,meds])),[labs,meds]);
  assert(src('notebook/linked-note.js').includes('noteDisplayBlocks(note,parsed.blocks)'));
  out.push({test:'thyroid-labs-note-excludes-medication-table-only',passed:true});
- // Startup must not renew projected-cache freshness.
- assert(!src('theme.js').includes('preserveProjectedNotesForImmediateDisplay'));
- const expiredStore=storage({projected:JSON.stringify({savedAt:Date.now()-8*86400000,notes:[{Category:'Read-only'}]})});
- const expired={localStorage:expiredStore,PROJECTED_CACHE_STORAGE:'projected',PROJECTED_CACHE_MAX_AGE_MS:86400000,isReadOnlyNote:()=>true,Date};vm.createContext(expired);vm.runInContext(func('notes-ui.js','readProjectedCache'),expired);assert.equal(expired.readProjectedCache().length,0);assert.equal(expiredStore.getItem('projected'),null);
- out.push({test:'expired-projection-is-discarded',passed:true});
  // A retry for one ID must preserve a newly queued second ID.
  let release;const store2=storage({key:'fixture',lexiTravelDeleteRetryV1:JSON.stringify({'eventdelete:A':{action:'eventDelete',id:'A'}})});
  const native=async(url,init)=>{const p=new URLSearchParams(init?.body);if(p.get('id')==='A')return new Promise(r=>release=()=>r(new Response(JSON.stringify({ok:true}))));throw new Error('fixture offline');};
  const ctx={window:{fetch:native,location:{href:'https://fixture.test/'},setTimeout:()=>1,addEventListener:()=>{}},document:{addEventListener:()=>{}},localStorage:store2,API_URL:'https://api.fixture.test/exec',KEY_STORAGE:'key',Response,Headers,URL,URLSearchParams,Element:class{},setTimeout:()=>1,Date};vm.createContext(ctx);vm.runInContext(src('travel-api-transport.js'),ctx);
  const retry=ctx.window.lexiTravelRetryPendingDeletes();await new Promise(r=>setImmediate(r));assert(release);
  await ctx.window.fetch(ctx.API_URL,{method:'POST',body:new URLSearchParams({action:'eventDelete',id:'B'})});let during=JSON.parse(store2.getItem('lexiTravelDeleteRetryV1'));assert(during['eventdelete:B']);release();await retry;let after=JSON.parse(store2.getItem('lexiTravelDeleteRetryV1'));assert(after['eventdelete:B']);assert(!after['eventdelete:A']);out.push({test:'delete-retry-preserves-concurrent-new-id',passed:true,queuedBeforeCompletion:Object.keys(during),queuedAfterCompletion:Object.keys(after)});
- for(const family of ['shopping','visit']) {
- // A read started before a mutation must reconcile before returning.
- let domReady,resolveRead,reads=0;let state=false;
- const dummy={classList:{toggle:()=>{}},style:{},dataset:{},setAttribute:()=>{},addEventListener:()=>{}};
- const c={window:{location:{href:'https://fixture.test/'},addEventListener:()=>{},setTimeout:()=>1},document:{documentElement:dummy,querySelector:()=>null,querySelectorAll:()=>[],getElementById:()=>null,addEventListener:(name,fn)=>{if(name==='DOMContentLoaded')domReady=fn;}},localStorage:storage(),API_URL:'https://api.fixture.test/exec',KEY_STORAGE:'key',Response,URL,URLSearchParams,Date,Promise};
- c.window.fetch=async(url,init)=>{const p=new URLSearchParams(init?.body),a=p.get('action').toLowerCase();if(a===family+'list'){reads++;const snapshot=state;if(reads===1)return new Promise(r=>resolveRead=()=>r(new Response(JSON.stringify({ok:true,items:[{product:'fixture',bought:snapshot}]}))));return new Response(JSON.stringify({ok:true,items:[{product:'fixture',bought:snapshot}]}));}state=true;return new Response(JSON.stringify({ok:true}));};
- vm.createContext(c);vm.runInContext(src('theme.js'),c);domReady();const req=a=>c.window.fetch(c.API_URL,{method:'POST',body:new URLSearchParams({action:a})});const pending=req(family+'List');await new Promise(r=>setImmediate(r));await req(family==='shopping'?'shoppingSetBought':'visitSetVisited');resolveRead();await pending;const result=await (await req(family+'List')).json();assert(result.items[0].bought===true&&state===true&&reads===2);out.push({test:family+'-inflight-read-reconciles-after-mutation',passed:true,serverBought:state,cachedBought:result.items[0].bought,listNetworkCalls:reads});
- }
+ let releasePlan,planCalls=0;const readCtx={planReadFlight:null,postAction:()=>{planCalls++;return new Promise(r=>releasePlan=r)}};
+ vm.createContext(readCtx);vm.runInContext(func('plan-ui.js','readPlanSnapshot'),readCtx);const first=readCtx.readPlanSnapshot(),second=readCtx.readPlanSnapshot();assert.equal(planCalls,1);releasePlan({items:[]});await Promise.all([first,second]);out.push({test:'selected-month-and-carry-share-plan-read',passed:true});
  // Date validation accepts real leap dates and rejects impossible dates.
  const p={};vm.createContext(p);vm.runInContext(src('apps-script-plan-sync.gs'),p);assert.equal(p.planNormalizeDueDate_('2026-02-31'),'');assert.equal(p.planNormalizeDueDate_('2028-02-29'),'2028-02-29');assert.equal(p.planNormalizeDueDate_('2026-02-29'),'');out.push({test:'backend-rejects-impossible-date-string',passed:true,accepted:p.planNormalizeDueDate_('2026-02-31')});
  // Calendar event saves must use real Sheets dates, not invisible text dates.

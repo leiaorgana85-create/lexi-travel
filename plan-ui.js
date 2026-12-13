@@ -32,6 +32,7 @@
   const refreshPromises = new Map();
   const syncStateByMonth = new Map();
   let carryOverPromise = null;
+  let planReadFlight = null;
   const upsertsInFlight = new Map();
 
   function monthKey(date) {
@@ -191,8 +192,8 @@
 
   async function ensureSyncCapability(force = false) {
     if (!localStorage.getItem(KEY_STORAGE)) return false;
+    if (capabilityPromise) return capabilityPromise;
     if (!force && syncCapability !== null) return syncCapability;
-    if (!force && capabilityPromise) return capabilityPromise;
 
     capabilityPromise = (async () => {
       try {
@@ -306,6 +307,12 @@
     }
   }
 
+  function readPlanSnapshot() {
+    if (planReadFlight) return planReadFlight;
+    planReadFlight = postAction('planList').finally(() => { planReadFlight = null; });
+    return planReadFlight;
+  }
+
   async function refreshMonthFromSheets(month, forceCapability = false) {
     if (refreshPromises.has(month)) return refreshPromises.get(month);
 
@@ -323,8 +330,8 @@
       }
 
       try {
-        const data = await postAction('planList', { month });
-        const remoteItems = Array.isArray(data.items) ? data.items.map(remoteItemToLocal) : [];
+        const data = await readPlanSnapshot();
+        const remoteItems = Array.isArray(data.items) ? data.items.filter(item => String(item?.Month || '').trim() === month).map(remoteItemToLocal) : [];
         const localItems = itemsForMonth(month);
         const localById = new Map(localItems.map(item => [String(item.id), item]));
         const remoteIds = new Set(remoteItems.map(item => String(item.id)));
@@ -390,7 +397,7 @@
     carryOverPromise = (async () => {
       if (!localStorage.getItem(KEY_STORAGE) || !await ensureSyncCapability()) return false;
       try {
-        const response = await postAction('planList');
+        const response = await readPlanSnapshot();
         const remoteByMonth = new Map();
         for (const item of Array.isArray(response.items) ? response.items : []) {
           const month = String(item?.Month || '').trim();

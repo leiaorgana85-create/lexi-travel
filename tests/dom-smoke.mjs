@@ -19,7 +19,6 @@ win.fetch=async(input,init={})=>{const url=new URL(String(input));if(url.origin=
  if(a==='noteslist')data={ok:true,notes:[],deletedIds:[],pinConfigured:false};else if(a==='data')data={ok:true,events:structuredClone(events),locations:[],countries:[{Country:'Example',Code:'EX','Calendar Year Limit':160,Enabled:true}],dayOverrides:[],notes:p.get('includeNotes')==='0'?[]:structuredClone(notes)};
  else if(a.endsWith('capabilities'))data={ok:true,eventWrite:true,planWrite:true,noteWrite:true,noteOrder:true};
  else if(a==='planlist')data={ok:true,items:plan.filter(x=>!p.get('month')||x.Month===p.get('month'))};
- else if(a==='shoppinglist')data={ok:true,items:[{product:'Item',store:'Store',bought:false}]};
  else if(a==='visitrecordlist')data={ok:true,version:2,items:[{id:'visit-fixture-1234',place:'Place',area:'Area',visited:false,plannedDate:''}]};
  else if(a==='eventupsert'){events=events.filter(x=>x.ID!==p.get('id'));events.push({ID:p.get('id'),Date:p.get('date'),Title:p.get('title'),Time:p.get('time'),Category:p.get('category')});}
  else if(a==='eventdelete')events=events.filter(x=>x.ID!==p.get('id'));

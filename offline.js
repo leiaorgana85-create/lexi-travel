@@ -4,15 +4,14 @@
   const READS='lexiTravelOfflineReadsV1', QUEUE='lexiTravelOfflineChecksV1';
   const nativeFetch=window.fetch.bind(window);
   try{localStorage.removeItem('lexiLifecycleV1:Lexi Travel')}catch(_){}
-  const readActions=new Set(['data','shoppinglist','visitlist','planlist','notecapabilities','eventcapabilities','plancapabilities','shoppingcapabilities','visitcapabilities']);
+  const readActions=new Set(['data','planlist','eventcapabilities','plancapabilities']);
   const checkActions=new Set(['shoppingsetbought','visitsetvisited']);
   let flight=null, badge=null, revision=0;
   const readFlights=new Map();
   const checkWrites=new Map();
   async function boundedFetch(input,init={},action=''){
-    const list=action==='shoppinglist'||action==='visitlist';
     const controller=typeof AbortController==='function'?new AbortController():null;
-    const timeout=list?10000:init.method==='POST'?25000:15000;
+    const timeout=init.method==='POST'?25000:15000;
     let timer;
     const abort=()=>controller?.abort();
     if(init.signal?.aborted)abort();
@@ -31,39 +30,38 @@
   }
   function read(key){try{return JSON.parse(localStorage.getItem(key)||'{}')||{}}catch(_){return {}}}
   function write(key,value){localStorage.setItem(key,JSON.stringify(value));if(key===QUEUE)window.lexiTravelSyncStatus?.update()}
-  // One-time cutover: these two lists were intentionally cleared by the owner.
-  // Preserve Calendar, Plan, credentials and all note drafts.
-  try{
-    const marker='lexiTravelListsClearedV111';
-    if(localStorage.getItem(marker)!=='1'){
-      for(const key of ['lexiTravelShoppingCacheV1','lexiTravelVisitCacheV1','lexiTravelVisitDatesV1'])localStorage.removeItem(key);
-      const reads=read(READS),queue=read(QUEUE);
-      for(const id of Object.keys(reads))if(/:(shoppinglist|visitlist)$/.test(id))delete reads[id];
-      for(const [id,record] of Object.entries(queue))if(['shoppingsetbought','visitsetvisited'].includes(record.action))delete queue[id];
-      write(READS,reads);write(QUEUE,queue);localStorage.setItem(marker,'1');
-    }
-  }catch(_){}
+  // Recovery-only cutover. Never discard unacknowledged legacy edits.
+  function cleanupRetired(){
+    try{
+      const raw=localStorage.getItem(QUEUE);
+      const queue=raw===null?{}:JSON.parse(raw);
+      if(queue&&typeof queue==='object'&&!Array.isArray(queue)&&!Object.keys(queue).length){
+      for(const k of ['lexiTravelShoppingCacheV1','lexiTravelVisitCacheV1','lexiTravelVisitDatesV1','lexiTravelListsClearedV111'])localStorage.removeItem(k);
+      const readsRaw=localStorage.getItem(READS);
+      if(readsRaw!==null){const reads=JSON.parse(readsRaw);let changed=false;for(const id of Object.keys(reads))if(/:(shoppinglist|visitlist|shoppingcapabilities|visitcapabilities|notecapabilities)$/.test(id)){delete reads[id];changed=true}if(changed)write(READS,reads)}
+      localStorage.removeItem(QUEUE);
+      }
+      const draftsRaw=localStorage.getItem('lexiTravelNoteDraftsV1');
+      const drafts=draftsRaw===null?{}:JSON.parse(draftsRaw);
+      // Synced drafts can be removed; unresolved drafts remain for explicit recovery.
+      if(drafts&&typeof drafts==='object'&&!Array.isArray(drafts)&&Object.values(drafts).every(d=>d&&d._syncedAt&&Number(d.savedAt||0)<=Number(d._syncedAt)&&!d._localDeleted)){
+        const rawReads=localStorage.getItem(READS);if(rawReads!==null){const reads=JSON.parse(rawReads);let changed=false;for(const record of Object.values(reads)){const data=record?.data;if(Array.isArray(data?.notes)){const notes=data.notes.filter(n=>String(n?.Category||'').toLowerCase()==='read-only');if(notes.length!==data.notes.length){data.notes=notes;changed=true}}}if(changed)write(READS,reads)}
+        for(const k of ['lexiTravelNoteDraftsV1','lexiTravelNotesCacheV1','lexiTravelProjectedNotesCacheV1','lexiTravelNoteOrderV1','lexiTravelProtectedNotesV1','lexiTravelNotesCredentialV1'])localStorage.removeItem(k);
+      }
+    }catch(_){/* Preserve malformed recovery storage; do not guess. */}
+    window.lexiTravelSyncStatus?.update();
+  }
+  cleanupRetired();
   function updateStatus(){if(!badge)return;const n=Object.keys(read(QUEUE)).length;badge.textContent=navigator.onLine===false?'Offline · saved data':n?`${n} waiting to sync`:'';badge.hidden=!badge.textContent}
   function json(data){return new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}})}
   function fingerprint(key){let hash=2166136261;for(const ch of key){hash^=ch.charCodeAt(0);hash=Math.imul(hash,16777619)}return (hash>>>0).toString(16)}
   function cacheKey(p){return fingerprint(p.get('key')||'')+':'+JSON.stringify([...p].filter(([k])=>!['key','_','includeNotes','action'].includes(k)).sort())+':'+String(p.get('action')||'data').toLowerCase()}
   function queuedId(p){return String(p.get('action')).toLowerCase()+':'+String(p.get('product')||p.get('place')||'')}
-  function overlay(data,p){
-    const action=String(p.get('action')||'').toLowerCase();
-    if(!['shoppinglist','visitlist'].includes(action)||!Array.isArray(data.items))return data;
-    const shopping=action==='shoppinglist',writeAction=shopping?'shoppingsetbought':'visitsetvisited',field=shopping?'bought':'visited',name=shopping?'product':'place';
-    data=JSON.parse(JSON.stringify(data));
-    for(const record of Object.values(read(QUEUE))){
-      if(record.account!==fingerprint(p.get('key')||'')||record.action!==writeAction)continue;
-      for(const item of data.items)if(String(item[name])===record.fields[name])item[field]=record.fields[field]==='true';
-    }
-    return data;
-  }
-  function cached(p){const record=read(READS)[cacheKey(p)];if(!record)throw new Error('This section has not been saved online yet');return json({...overlay(record.data,p),__lexiOffline:true})}
+  function cached(p){const record=read(READS)[cacheKey(p)];if(!record)throw new Error('This section has not been saved online yet');return json({...record.data,__lexiOffline:true})}
   function storeResult(p,data){
     const all=read(READS),id=cacheKey(p),previous=all[id];
     // Lightweight calendar reads omit Notes; retain the last complete Notes snapshot.
-    if(String(p.get('action')||'data').toLowerCase()==='data'&&p.get('includeNotes')==='0'&&previous?.data?.notes){data={...data,notes:previous.data.notes}}
+    if(String(p.get('action')||'data').toLowerCase()==='data'&&p.get('includeNotes')==='0'&&previous?.data?.notes)data={...data,notes:previous.data.notes};
     all[id]={savedAt:Date.now(),data};try{write(READS,all)}catch(_){/* Existing snapshots remain available. */}
   }
   function queueCheck(p){
@@ -74,10 +72,7 @@
   function acknowledge(p,record){
     const queue=read(QUEUE);if(queue[queuedId(p)]?.token!==record.token)return;
     revision++;
-    // Patch saved read snapshots before removing the pending overlay.
-    const all=read(READS),shopping=record.action==='shoppingsetbought',name=shopping?'product':'place',field=shopping?'bought':'visited';
-    for(const [id,entry] of Object.entries(all))if(id.startsWith(record.account+':')&&id.endsWith(':'+(shopping?'shoppinglist':'visitlist'))){for(const item of entry.data.items||[])if(String(item[name])===record.fields[name])item[field]=record.fields[field]==='true'}
-    write(READS,all);delete queue[queuedId(p)];write(QUEUE,queue);updateStatus();
+    delete queue[queuedId(p)];write(QUEUE,queue);cleanupRetired();updateStatus();
   }
   function sendCheck(p,record,input,init){
     // Direct edits and background retries must use the same per-row lane.
@@ -92,11 +87,7 @@
         if(response.ok){
           const data=await response.clone().json();
           if(data.ok){acknowledge(p,record);return response}
-          if(data.error){
-            const queue=read(QUEUE);
-            if(queue[queuedId(p)]?.token===record.token){delete queue[queuedId(p)];write(QUEUE,queue)}
-            updateStatus();return response;
-          }
+          if(data.error){updateStatus();return response;}
         }
         if(response.status>=400&&response.status<500)return response;
       }catch(_){/* The durable choice remains available for the next retry. */}
@@ -123,10 +114,11 @@
         if(!request){request=boundedFetch(input,init,action).finally(()=>{if(readFlights.get(requestKey)===request)readFlights.delete(requestKey)});readFlights.set(requestKey,request)}
         response=(await request).clone();
       }catch(error){try{return cached(p)}catch(_){throw error}}
-      if(response.ok){try{const data=await response.clone().json();if(data.ok){if(started===revision)storeResult(p,data);return json(overlay(data,p))}}catch(_){}}
+      if(response.ok){try{const data=await response.clone().json();if(data.ok){if(started===revision)storeResult(p,data);return json(data)}}catch(_){}}
       if(response.status>=500){try{return cached(p)}catch(_){}}
       return response;
     }
+    if(action==='shoppinglist'||action==='visitlist')throw new Error('Retired list read');
     if(method==='POST'&&checkActions.has(action)){
       // Persist before network access; completion only clears its own version.
       const record=queueCheck(p);
@@ -141,12 +133,12 @@
     flight=(async()=>{
       const key=localStorage.getItem('lexiTravelApiKey');if(!key)return;
       for(const [id,entry] of Object.entries(read(QUEUE))){
-        if(entry.account!==fingerprint(key))continue;
+        if(!entry||!checkActions.has(entry.action)||!entry.fields||!entry.token||entry.account!==fingerprint(key))continue;
         if(read(QUEUE)[id]?.token!==entry.token)continue;
         const p=new URLSearchParams({key,...entry.fields});
-        try{const response=await sendCheck(p,entry,API,{method:'POST',body:p,cache:'no-store',redirect:'follow'});const data=await response.json();if(!response.ok||!data.ok||data.queued)break}catch(_){break}
+        try{const response=await sendCheck(p,entry,API,{method:'POST',body:p,cache:'no-store',redirect:'follow'});const data=await response.json();if(!response.ok||!data.ok||data.queued)continue}catch(_){continue}
       }
-    })().finally(()=>{flight=null;updateStatus()});return flight;
+    })().finally(()=>{flight=null;cleanupRetired();updateStatus()});return flight;
   }
   window.lexiTravelRetryOfflineChecks=retry;
   function retryAll(){
@@ -163,8 +155,6 @@
   setInterval(()=>{if(!document.hidden)retryAll()},30000);
   document.addEventListener('DOMContentLoaded',()=>{
     badge=document.createElement('div');badge.id='offlineStatus';badge.setAttribute('role','status');badge.style.cssText='font-size:11px;color:var(--muted,#8992a3);padding:0 16px 4px;text-align:right';
-    // notes-ui already warms the complete Notes snapshot. A second full data
-    // request here competes with first-screen reads without adding coverage.
     document.querySelector('.topbar')?.after(badge);updateStatus();retry();
     if ('serviceWorker' in navigator) {
       // A new service worker controls future requests, but an already-open
@@ -177,7 +167,7 @@
         const active = document.activeElement;
         const editing = Boolean(
           active?.matches?.('input, textarea, select, [contenteditable="true"]') ||
-          document.querySelector('.calendar-event-editor, #planAddRow:not([hidden]), .lexi-plain-editor, [contenteditable="true"]') ||
+          document.querySelector('.calendar-event-editor, #planAddRow:not([hidden]), #visitEditor:not([hidden]), [contenteditable="true"]') ||
           (document.getElementById("notesView")?.classList.contains("active") && document.getElementById("editMode")?.hidden === false)
         );
         if (!editing) {

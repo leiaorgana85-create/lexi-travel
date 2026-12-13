@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-build="2026-12-12.notes-scroll-density" data-app-version="v1.14">
+<html lang="en" data-build="2026-12-13.visit-records" data-app-version="v1.15">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="calendar-ui-tweaks.css?v=7">
   <link rel="stylesheet" href="calendar-edit-top.css?v=2">
   <link rel="stylesheet" href="shopping-list.css?v=10">
-  <link rel="stylesheet" href="visit-list.css?v=3">
+  <link rel="stylesheet" href="visit-list.css?v=4">
   <link rel="stylesheet" href="plan-ui.css?v=8">
   <link rel="stylesheet" href="plan-next-move.css?v=5">
   <link rel="stylesheet" href="theme.css?v=1">
@@ -96,8 +96,32 @@
 
       <section id="visitView" class="view visit-view" aria-label="Visit">
         <div class="visit-head">
+          <button id="visitAddBtn" class="visit-action visit-add" type="button">+ Add place</button>
           <div id="visitStatus" class="visit-status" aria-live="polite"></div>
+          <button id="visitRefreshBtn" class="visit-action" type="button" aria-label="Refresh visits">↻</button>
         </div>
+        <section id="visitEditor" class="visit-editor" hidden>
+          <h3 id="visitEditorTitle">Add place</h3>
+          <form id="visitForm">
+            <label>Place <span aria-hidden="true">*</span><input name="place" required autocomplete="off"></label>
+            <label>Area<input name="area" autocomplete="off"></label>
+            <label>Purpose / Notes<textarea name="purpose" rows="2"></textarea></label>
+            <label>Approximate price<input name="price" autocomplete="off"></label>
+            <label>Source / URL<input name="source" autocomplete="off"></label>
+            <label>Planned date<input name="plannedDate" type="date"></label>
+            <div class="visit-date-shortcuts">
+              <button id="visitDateToday" type="button" class="visit-action">Today</button>
+              <button id="visitDateTomorrow" type="button" class="visit-action">Tomorrow</button>
+              <button id="visitDateNone" type="button" class="visit-action">Unscheduled</button>
+            </div>
+            <div id="visitEditorError" class="visit-editor-error" aria-live="polite"></div>
+            <div class="visit-editor-buttons">
+              <button id="visitEditorDelete" class="visit-action visit-delete" type="button" hidden>Delete</button>
+              <button id="visitEditorCancel" class="visit-action" type="button">Cancel</button>
+              <button id="visitEditorSave" class="visit-action visit-save" type="submit">Save</button>
+            </div>
+          </form>
+        </section>
         <div id="visitListBody">
           <div class="shopping-message">Open Visit to load your list.</div>
         </div>
@@ -216,7 +240,7 @@
         <button id="saveKeyBtn" class="primary-btn" type="button">Save & test</button>
         <div id="connectionResult" class="connection-result" aria-live="polite"></div>
       </section>
-      <small id="appVersion" data-version="v1.14" style="display:block;font-size:10px;line-height:1.5;font-weight:400;color:var(--muted,#888);text-align:right;margin:10px 0 0">v1.14</small>
+      <small id="appVersion" data-version="v1.15" style="display:block;font-size:10px;line-height:1.5;font-weight:400;color:var(--muted,#888);text-align:right;margin:10px 0 0">v1.15</small>
     </form>
   </dialog>
 
@@ -241,7 +265,7 @@
   <script src="calendar-flight-authority.js?v=2"></script>
   <script src="calendar-ui-tweaks.js?v=8"></script>
   <script src="calendar-resume-refresh.js?v=6"></script>
-  <script src="visit-list.js?v=12"></script>
+  <script src="visit-list.js?v=13"></script>
   <script src="plan-ui.js?v=11"></script>
   <script src="plan-next-move.js?v=8"></script>
   <script src="plan-calendar-editor-bridge.js?v=4"></script>

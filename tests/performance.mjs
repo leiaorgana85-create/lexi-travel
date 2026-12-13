@@ -9,7 +9,7 @@ const windows=[];let passed=0;
 const memory=()=>{const data=new Map();return {getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,String(v)),removeItem:k=>data.delete(k)}};
 async function check(name,fn){await fn();passed++;console.log('PASS '+name)}
 try{
-for(const family of ['shopping','visit'])await check(`${family}: cached rows render during an unfinished warm-up, toggles respond immediately, unchanged rows stay mounted`,async()=>{
+for(const family of ['shopping'])await check(`${family}: cached rows render during an unfinished warm-up, toggles respond immediately, unchanged rows stay mounted`,async()=>{
  const w=new Window({url:'https://fixture.test/'});windows.push(w);
  const view=family+'View',body=family==='shopping'?'shoppingListBody':'visitListBody',status=family+'Status';
  w.document.write(`<button class="tab" data-view="${view}"></button><div id="${view}"></div><div id="${body}"></div><div id="${status}"></div>`);

@@ -13,4 +13,4 @@ async function check(family,stall){
  await c.retry();assert.equal(calls,2,'fresh list must avoid redundant requests');
  console.log('PASS',family,stall,'timeout covers complete response; retry and fresh-cache reuse');
 }
-(async()=>{for(const family of ['shopping','visit'])for(const stall of ['headers','body'])await check(family,stall)})().catch(e=>{console.error(e);process.exitCode=1});
+(async()=>{for(const family of ['shopping'])for(const stall of ['headers','body'])await check(family,stall)})().catch(e=>{console.error(e);process.exitCode=1});

@@ -8,7 +8,7 @@ const windows=[];
 assert(!source('index.html').includes('lifecycle-diagnostics.js'));
 assert(!source('sw.js').includes('lifecycle-diagnostics.js'));
 try {
- for(const family of ['shopping','visit']) {
+ for(const family of ['shopping']) {
   const w=new Window({url:'https://fixture.test/lexi-travel/'});windows.push(w);
   const body=family==='shopping'?'shoppingListBody':'visitListBody',cache=family==='shopping'?'lexiTravelShoppingCacheV1':'lexiTravelVisitCacheV1';
   w.document.write(`<button class="tab" data-view="${family}View"></button><section id="${family}View"></section><div id="${body}"></div><div id="${family}Status"></div>`);

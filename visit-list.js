@@ -1,437 +1,155 @@
 (() => {
-  const visitTab = document.querySelector('.tab[data-view="visitView"]');
-  const visitView = document.getElementById('visitView');
-  const visitBody = document.getElementById('visitListBody');
-  const visitStatus = document.getElementById('visitStatus');
-  const CACHE_KEY = 'lexiTravelVisitCacheV1';
-  const PLAN_KEY = 'lexiTravelVisitDatesV1';
-  const planControls = new Map();
-
-  if (!visitTab || !visitView || !visitBody || !visitStatus) return;
-
-  let loading = false;
-  let lastLoadedAt = 0;
-  let cachedItems = readCache();
-  let renderedSignature = '';
-  const writeChains = new Map();
-  const stateVersions = new Map();
-  const pendingStates = new Map();
-  const confirmedStates = new Map();
-
-  // Device-local planning dates; canonical Visit details and Visited stay in Sheets.
-  function dateKey(offset = 0) {
-    const date = new Date();
-    date.setDate(date.getDate() + offset);
-    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  'use strict';
+  const visitTab=document.querySelector('.tab[data-view="visitView"]'),visitView=document.getElementById('visitView'),visitBody=document.getElementById('visitListBody'),visitStatus=document.getElementById('visitStatus');
+  if(!visitTab||!visitView||!visitBody||!visitStatus)return;
+  const CACHE_KEY='lexiTravelVisitRecordsV2';
+  const editor=document.getElementById('visitEditor'),form=document.getElementById('visitForm'),add=document.getElementById('visitAddBtn'),refresh=document.getElementById('visitRefreshBtn'),fields=['place','area','purpose','price','source','plannedDate'];
+  const input=k=>form?.querySelector('[name="'+k+'"]');
+  const key=()=>localStorage.getItem(KEY_STORAGE)||'';
+  const account=()=>{let h=2166136261;for(const ch of key()){h^=ch.charCodeAt(0);h=Math.imul(h,16777619)}return (h>>>0).toString(16)};
+  const dateKey=(offset=0)=>{const d=new Date();d.setDate(d.getDate()+offset);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+  const bool=v=>v===true||String(v).toLowerCase()==='true';
+  const validId=id=>/^visit-[a-z0-9-]{8,100}$/i.test(String(id||''));
+  const validDate=s=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(s||''))return false;const d=new Date(s+'T00:00:00Z');return Number.isFinite(d.getTime())&&d.toISOString().slice(0,10)===s};
+  const normalize=i=>({id:String(i.id||''),place:String(i.place||''),area:String(i.area||''),purpose:String(i.purpose||''),price:String(i.price||''),source:String(i.source||''),visited:bool(i.visited),plannedDate:validDate(i.plannedDate)?i.plannedDate:''});
+  function empty(){return {account:account(),items:[],pending:{},savedAt:0}}
+  function read(){try{const v=JSON.parse(localStorage.getItem(CACHE_KEY)||'null');if(v&&v.account===account()&&Array.isArray(v.items)&&v.pending&&typeof v.pending==='object')return v}catch(_){}return empty()}
+  let state=read(),revision=0,loading=false,lastLoadedAt=0,renderedSignature='',flushFlight=null,editId='',visitedOpen=false;
+  function persist(next){localStorage.setItem(CACHE_KEY,JSON.stringify(next));state=next}
+  function ensureAccount(){if(state.account!==account()){state=read();revision++;lastLoadedAt=0;renderedSignature='';editId='';if(editor)editor.hidden=true}}
+  function status(message){visitStatus.textContent=message}
+  function syncStatus(){const n=Object.keys(state.pending).length;status(n?(navigator.onLine===false?'Offline · '+n+' pending':'Saved on device · '+n+' pending'):(navigator.onLine===false?'Offline · saved list':'Synced'))}
+  function showMessage(s){visitBody.innerHTML='';const el=document.createElement('div');el.className='shopping-message';el.textContent=s;visitBody.append(el)}
+  function id(){return 'visit-'+(window.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,12))}
+  function token(){return Date.now()+':'+Math.random()}
+  async function postVisit(action,fields={}){
+    const k=key();if(!k)throw Error('Not connected');
+    const body=new URLSearchParams({key:k,action,...Object.fromEntries(Object.entries(fields).map(([n,v])=>[n,v==null?'':String(v)]))});
+    const controller=new AbortController();let timer;
+    try{return await Promise.race([(async()=>{const res=await fetch(API_URL,{method:'POST',body,cache:'no-store',redirect:'follow',signal:controller.signal});if(!res.ok)throw Error('HTTP '+res.status);const d=await res.json();if(!d.ok)throw Error(d.error||'Visit sync failed');return d})(),new Promise((_,reject)=>{timer=setTimeout(()=>{reject(Error('Connection timed out. Tap Visit to retry.'));controller.abort()},action.toLowerCase().endsWith('list')?12000:30000)})])}finally{clearTimeout(timer)}
   }
-
-  function readPlans() {
-    try {
-      const value = JSON.parse(localStorage.getItem(PLAN_KEY) || '{}');
-      return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
-    } catch (_) { return {}; }
+  function change(next,deleted=false){
+    ensureAccount();if(!key())throw Error('Connect Travel in Settings first');
+    const record=normalize(next),old=state.pending[record.id],exists=state.items.some(x=>x.id===record.id);
+    const p={...state.pending,[record.id]:{token:token(),deleted,create:!deleted&&(!exists||Boolean(old?.create)),item:record}};
+    const items=state.items.filter(i=>i.id!==record.id);
+    if(!deleted)items.push(record);
+    persist({...state,items,pending:p});revision++;render();syncStatus();void flush();
   }
-
-  function updatePlanControl(key, row, select) {
-    const planned = readPlans()[key];
-    const choice = planned === dateKey() ? 'today' : planned === dateKey(1) ? 'tomorrow' : '';
-    select.value = choice;
-    window.lexiRefreshCompactSelect?.(select);
-    row.classList.toggle('visit-planned-today', choice === 'today');
-    row.classList.toggle('visit-planned-tomorrow', choice === 'tomorrow');
-  }
-
-  function refreshPlanControls() {
-    planControls.forEach(({row, select}, key) => updatePlanControl(key, row, select));
-  }
-
-  function readCache() {
-    try {
-      const parsed = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
-      return parsed && Array.isArray(parsed.items) ? parsed.items : null;
-    } catch (error) {
-      return null;
-    }
-  }
-
-  function writeCache(items) {
-    try {
-      localStorage.setItem(CACHE_KEY, JSON.stringify({
-        savedAt: Date.now(),
-        items: Array.isArray(items) ? items : []
-      }));
-    } catch (error) {
-      // Cache failure should never block Visit.
-    }
-  }
-
-  function boolValue(value) {
-    return value === true || String(value || '').trim().toLowerCase() === 'true';
-  }
-
-  function itemKey(item) {
-    return String(item?.place || '').trim();
-  }
-
-  function displayArea(item) {
-    const area = String(item?.area || '').trim();
-    const place = String(item?.place || '').trim();
-    if (/^Terminal 21(?:\s|—|-|$)/i.test(area) || /\(Terminal 21\)/i.test(place)) {
-      return 'Terminal 21';
-    }
-    if (/Exchange Tower/i.test(area) || /Exchange Tower/i.test(place)) {
-      return 'Exchange Tower';
-    }
-    return area || 'Other';
-  }
-
-  function mapsUrl(item) {
-    const rawPlace = String(item?.place || '').trim();
-    const source = String(item?.source || '').trim();
-    if (/^LINE:/i.test(rawPlace)) {
-      const firstUrl = source.match(/https?:\/\/[^\s|]+/i)?.[0] || '';
-      return firstUrl;
-    }
-    const place = rawPlace
-      .replace(/\s+—.*$/, '')
-      .trim();
-    const area = String(item?.area || '').trim();
-    if (!place) return '';
-    const query = [place, area, 'Bangkok'].filter(Boolean).join(' ');
-    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
-  }
-
-  function enqueueWrite(key, task) {
-    const previous = writeChains.get(key) || Promise.resolve();
-    const next = previous.catch(() => {}).then(task);
-    writeChains.set(key, next);
-    next.finally(() => {
-      if (writeChains.get(key) === next) writeChains.delete(key);
-    });
-    return next;
-  }
-
-  async function postVisit(action, fields = {}) {
-    const key = localStorage.getItem(KEY_STORAGE);
-    if (!key) throw new Error('Not connected');
-
-    const body = new URLSearchParams({
-      key,
-      action,
-      ...Object.fromEntries(
-        Object.entries(fields).map(([name, value]) => [name, value == null ? '' : String(value)])
-      )
-    });
-
-    // Cover headers AND JSON consumption: fetch alone resolves at headers.
-    const controller = new AbortController();
-    let timer;
-    try {
-      return await Promise.race([
-        (async () => {
-          const response = await fetch(API_URL, {
-            method: 'POST', body, cache: 'no-store', redirect: 'follow',
-            signal: controller.signal
-          });
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          const data = await response.json();
-          if (!data.ok) throw new Error(data.error || 'Visit list sync failed');
-          return data;
-        })(),
-        new Promise((_, reject) => {
-          timer = setTimeout(() => {
-            reject(new Error('Connection timed out. Tap Visit to retry.'));
-            controller.abort();
-          }, action.toLowerCase().endsWith('list') ? 12000 : 30000);
-        })
-      ]);
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
-  function preferredSections(groups) {
-    const preferred = ['Terminal 21', 'Exchange Tower', 'Nearby Ashton / Asoke', 'Separate trip'];
-    return [...groups.keys()].sort((a, b) => {
-      const ai = preferred.indexOf(a);
-      const bi = preferred.indexOf(b);
-      if (ai === -1 && bi === -1) return a.localeCompare(b);
-      if (ai === -1) return 1;
-      if (bi === -1) return -1;
-      return ai - bi;
-    });
-  }
-
-  function setMessage(message, isError = false) {
-    renderedSignature = '';
-    visitBody.innerHTML = '';
-    const empty = document.createElement('div');
-    empty.className = `shopping-message${isError ? ' error' : ''}`;
-    empty.textContent = message;
-    visitBody.append(empty);
-  }
-
-  function applyPendingState(item) {
-    const key = itemKey(item);
-    if (!key) return item;
-    if (pendingStates.has(key)) item.visited = pendingStates.get(key);
-    else confirmedStates.set(key, boolValue(item.visited));
-    return item;
-  }
-
-  function render(items) {
-    items.forEach(applyPendingState);
-    const signature = JSON.stringify(items);
-    if (signature === renderedSignature && visitBody.childElementCount) { refreshPlanControls(); return; }
-    renderedSignature = signature;
-    visitBody.innerHTML = '';
-    planControls.clear();
-
-    if (!items.length) {
-      setMessage('No visit items found.');
-      visitStatus.textContent = '';
-      return;
-    }
-
-    const groups = new Map();
-    items.forEach(item => {
-      applyPendingState(item);
-      const area = displayArea(item);
-      if (!groups.has(area)) groups.set(area, []);
-      groups.get(area).push(item);
-    });
-
-    preferredSections(groups).forEach(area => {
-      const section = document.createElement('section');
-      section.className = 'shopping-section';
-
-      const heading = document.createElement('h3');
-      heading.className = 'shopping-section-title';
-      heading.textContent = area;
-      section.append(heading);
-
-      const list = document.createElement('div');
-      list.className = 'shopping-items';
-
-      groups.get(area).forEach(item => {
-        const row = document.createElement('label');
-        row.className = 'shopping-item';
-        const visited = boolValue(item.visited);
-        row.classList.toggle('shopping-bought', visited);
-
-        const checkbox = document.createElement('input');
-        checkbox.type = 'checkbox';
-        checkbox.className = 'shopping-buy-check';
-        checkbox.checked = visited;
-        checkbox.setAttribute('aria-label', `Mark ${item.place} visited`);
-
-        const content = document.createElement('span');
-        content.className = 'shopping-item-content';
-
-        const mapHref = mapsUrl(item);
-        const name = document.createElement(mapHref ? 'a' : 'span');
-        name.className = 'shopping-item-name';
-        name.textContent = String(item.place || '');
-        if (mapHref) {
-          name.href = mapHref;
-          name.target = '_blank';
-          name.rel = 'noopener noreferrer';
-          name.style.color = 'inherit';
-          name.style.textDecoration = 'underline';
-          name.style.textUnderlineOffset = '2px';
-          name.addEventListener('click', event => event.stopPropagation());
+  function safeChange(item,deleted=false){try{change(item,deleted);return true}catch(e){status('Could not save on device: '+e.message);renderedSignature='';render();return false}}
+  async function flush(){
+    if(flushFlight||navigator.onLine===false||!key()||!Object.keys(state.pending).length)return flushFlight;
+    const owner=state.account;
+    flushFlight=(async()=>{while(navigator.onLine!==false&&owner===account()){
+      const entry=Object.values(state.pending)[0];if(!entry)break;
+      try{
+        const action=entry.deleted?'visitRecordDelete':'visitRecordUpsert';
+        await postVisit(action,entry.deleted?{id:entry.item.id}:{...entry.item,create:entry.create});
+        if(owner!==account())return;
+        if(state.pending[entry.item.id]?.token===entry.token){
+          const p={...state.pending};delete p[entry.item.id];persist({...state,pending:p});
+        }else if(entry.create&&state.pending[entry.item.id]&&!state.pending[entry.item.id].deleted){
+          // The server acknowledged the create; later queued edits target its ID.
+          const p={...state.pending,[entry.item.id]:{...state.pending[entry.item.id],create:false}};persist({...state,pending:p});
         }
-        content.append(name);
-
-        // Keep hours in the existing canonical Purpose field; older rows still work.
-        const rawPurpose = String(item.purpose || '').trim();
-        const hoursMatch = rawPurpose.match(/^Hours:\s*([^\n]+)(?:\n+|$)/i);
-        const hours = document.createElement('span');
-        hours.className = 'shopping-item-meta visit-hours';
-        hours.textContent = `Hours: ${hoursMatch ? hoursMatch[1].trim() : 'Not confirmed — check before visiting'}`;
-        hours.style.fontWeight = '600';
-        content.append(hours);
-
-        const purpose = hoursMatch ? rawPurpose.slice(hoursMatch[0].length) : rawPurpose;
-        if (purpose) {
-          const meta = document.createElement('span');
-          meta.className = 'shopping-item-meta';
-          meta.textContent = purpose;
-          content.append(meta);
-        }
-
-        const price = String(item.price || '').trim();
-        if (price) {
-          const detail = document.createElement('span');
-          detail.className = 'shopping-item-detail';
-          detail.textContent = price;
-          content.append(detail);
-        }
-
-        checkbox.addEventListener('change', () => {
-          const key = itemKey(item);
-          const visitedNow = checkbox.checked;
-          const version = (stateVersions.get(key) || 0) + 1;
-          stateVersions.set(key, version);
-          pendingStates.set(key, visitedNow);
-
-          item.visited = visitedNow;
-          renderedSignature = JSON.stringify(cachedItems);
-          row.classList.toggle('shopping-bought', visitedNow);
-          if (cachedItems) writeCache(cachedItems);
-          visitStatus.textContent = 'Saving…';
-
-          enqueueWrite(key, async () => {
-            try {
-              const result = await postVisit('visitSetVisited', {
-                place: item.place,
-                visited: String(visitedNow).toLowerCase()
-              });
-
-              confirmedStates.set(key, visitedNow);
-              if (stateVersions.get(key) === version) {
-                pendingStates.delete(key);
-                visitStatus.textContent = result.queued ? 'Saved on device · sync pending' : 'Saved';
-              }
-            } catch (error) {
-              if (stateVersions.get(key) !== version) return;
-
-              pendingStates.delete(key);
-              const confirmed = confirmedStates.has(key)
-                ? confirmedStates.get(key)
-                : !visitedNow;
-              item.visited = confirmed;
-              renderedSignature = JSON.stringify(cachedItems);
-              checkbox.checked = confirmed;
-              row.classList.toggle('shopping-bought', confirmed);
-              if (cachedItems) writeCache(cachedItems);
-              visitStatus.textContent = `Could not save: ${error.message}`;
-            }
-          });
-        });
-
-        const planner = document.createElement('select');
-        planner.className = 'visit-plan-select';
-        planner.setAttribute('aria-label', `Plan visit to ${item.place}`);
-        [['', 'None'], ['today', 'Today'], ['tomorrow', 'Tomorrow']].forEach(([value, text]) => {
-          const option = document.createElement('option');
-          option.value = value;
-          option.textContent = text;
-          planner.append(option);
-        });
-        const planKey = itemKey(item);
-        planControls.set(planKey, {row, select: planner});
-        updatePlanControl(planKey, row, planner);
-        planner.addEventListener('click', event => event.stopPropagation());
-        planner.addEventListener('change', () => {
-          const plans = readPlans();
-          if (planner.value) plans[planKey] = dateKey(planner.value === 'tomorrow' ? 1 : 0);
-          else delete plans[planKey];
-          try {
-            localStorage.setItem(PLAN_KEY, JSON.stringify(plans));
-            visitStatus.textContent = 'Visit plan saved on this device';
-          } catch (_) {
-            visitStatus.textContent = 'Could not save visit plan on this device';
-          }
-          updatePlanControl(planKey, row, planner);
-        });
-
-        row.append(checkbox, content, planner);
-        list.append(row);
-      });
-
-      section.append(list);
-      visitBody.append(section);
-    });
-
-    visitStatus.textContent = 'Tap again to undo';
+        revision++;syncStatus();
+      }catch(e){status('Saved on device · sync pending: '+e.message);break}
+    }})().finally(()=>{flushFlight=null});
+    return flushFlight;
   }
-
-  async function loadVisit({ showCached = true, allowInactive = false } = {}) {
-    const active = visitView.classList.contains('active');
-    if (!active && !allowInactive) return;
-
-    const key = localStorage.getItem(KEY_STORAGE);
-    if (!key) {
-      if (active) {
-        visitStatus.textContent = '';
-        setMessage('Open Settings and save the Lexi Travel API key once.', true);
+  function group(item,today){return item.visited?'Visited':item.plannedDate===today?'Today':item.plannedDate>today?'Upcoming':'Unscheduled'}
+  function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n}
+  function action(label,fn,cls='visit-action'){const b=el('button',cls,label);b.type='button';b.addEventListener('click',fn);return b}
+  function setDate(s){if(input('plannedDate'))input('plannedDate').value=s}
+  function openEditor(item=null,chooseDate=false){
+    if(!editor||!form)return;
+    editId=item?.id||'';fields.forEach(k=>{input(k).value=item?.[k]||''});
+    editor.hidden=false;const title=document.getElementById('visitEditorTitle');if(title)title.textContent=item?'Edit place':'Add place';
+    const remove=document.getElementById('visitEditorDelete');if(remove)remove.hidden=!item;
+    document.getElementById('visitEditorError').textContent='';
+    if(chooseDate){input('plannedDate').focus();input('plannedDate').showPicker?.()}else input('place').focus();
+    editor.scrollIntoView?.({block:'nearest'});
+  }
+  function closeEditor(){if(editor)editor.hidden=true;editId=''}
+  function saveForm(event){
+    event.preventDefault();ensureAccount();const old=state.items.find(i=>i.id===editId),error=document.getElementById('visitEditorError');
+    if(editId&&!old){error.textContent='This place no longer exists';return}
+    const next={id:old?.id||id(),visited:old?.visited||false,...Object.fromEntries(fields.map(k=>[k,input(k).value.trim()]))};
+    if(!next.place){error.textContent='Place is required';input('place').focus();return}
+    if(next.plannedDate&&!validDate(next.plannedDate)){error.textContent='Choose a valid date';return}
+    if(safeChange(next))closeEditor();else error.textContent='Could not save on device';
+  }
+  function removeItem(item){if(item&&window.confirm('Delete '+item.place+'?')&&safeChange(item,true))closeEditor()}
+  if(form){form.addEventListener('submit',saveForm);document.getElementById('visitEditorCancel')?.addEventListener('click',closeEditor);document.getElementById('visitEditorDelete')?.addEventListener('click',()=>removeItem(state.items.find(i=>i.id===editId)));
+    document.getElementById('visitDateToday')?.addEventListener('click',()=>setDate(dateKey()));
+    document.getElementById('visitDateTomorrow')?.addEventListener('click',()=>setDate(dateKey(1)));
+    document.getElementById('visitDateNone')?.addEventListener('click',()=>setDate(''));
+  }
+  add?.addEventListener('click',()=>{ensureAccount();openEditor()});
+  refresh?.addEventListener('click',()=>{lastLoadedAt=0;void loadVisit()});
+  function renderRow(item,today){
+    const row=el('div','shopping-item visit-record');row.dataset.id=item.id;
+    row.classList.toggle('shopping-bought',item.visited);row.classList.toggle('visit-planned-today',!item.visited&&item.plannedDate===today);
+    row.classList.toggle('visit-planned-tomorrow',!item.visited&&item.plannedDate===dateKey(1));
+    const cb=el('input','shopping-buy-check');cb.type='checkbox';cb.checked=item.visited;cb.setAttribute('aria-label','Mark '+item.place+' visited');
+    cb.addEventListener('change',()=>{const old=state.items.find(i=>i.id===item.id);if(old)safeChange({...old,visited:cb.checked})});
+    const content=el('div','shopping-item-content');
+    const map=el('a','shopping-item-name',item.place);map.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent([item.place,item.area].filter(Boolean).join(' '));map.target='_blank';map.rel='noopener noreferrer';content.append(map);
+    if(item.area)content.append(el('span','shopping-item-meta',item.area));
+    if(item.purpose)content.append(el('span','shopping-item-meta visit-purpose',item.purpose));
+    if(item.price)content.append(el('span','shopping-item-detail',item.price));
+    if(item.source){if(/^https?:\/\//i.test(item.source)){const link=el('a','shopping-item-meta visit-source','Source');link.href=item.source;link.target='_blank';link.rel='noopener noreferrer';content.append(link)}else content.append(el('span','shopping-item-meta',item.source))}
+    const controls=el('div','visit-row-controls'),select=el('select','visit-plan-select');select.setAttribute('aria-label','Plan visit to '+item.place);
+    const choices=[['','Unscheduled'],['today','Today'],['tomorrow','Tomorrow'],['custom','Choose date']];
+    const choice=item.plannedDate===today?'today':item.plannedDate===dateKey(1)?'tomorrow':item.plannedDate>today?'dated':'';
+    if(choice==='dated')choices.splice(3,0,['dated',item.plannedDate]);
+    choices.forEach(([value,label])=>{const opt=el('option','',label);opt.value=value;select.append(opt)});select.value=choice;
+    select.addEventListener('change',()=>{const old=state.items.find(i=>i.id===item.id);if(!old)return;const value=select.value;if(value==='custom'){select.value=choice;window.lexiRefreshCompactSelect?.(select);openEditor(old,true);return}if(value==='dated')return;safeChange({...old,plannedDate:value==='today'?dateKey():value==='tomorrow'?dateKey(1):''})});
+    controls.append(select,action('Edit',()=>openEditor(state.items.find(i=>i.id===item.id))));
+    row.append(cb,content,controls);return row;
+  }
+  function render(){
+    if(!visitView.classList.contains('active'))return;
+    const today=dateKey(),signature=JSON.stringify([today,state.items]);
+    if(signature===renderedSignature&&visitBody.childElementCount)return;
+    renderedSignature=signature;visitBody.innerHTML='';
+    if(!state.items.length){showMessage('No places yet. Tap + Add place.');return}
+    const order=['Today','Upcoming','Unscheduled','Visited'];
+    for(const name of order){
+      const items=state.items.filter(i=>group(i,today)===name).sort((a,b)=>(name==='Upcoming'?a.plannedDate.localeCompare(b.plannedDate):0)||a.place.localeCompare(b.place)||a.id.localeCompare(b.id));
+      if(!items.length)continue;
+      const section=el(name==='Visited'?'details':'section','shopping-section visit-group');section.dataset.group=name;
+      const heading=el(name==='Visited'?'summary':'h3','shopping-section-title',name+' ('+items.length+')');
+      if(name==='Visited'){section.open=visitedOpen;section.addEventListener('toggle',()=>{visitedOpen=section.open})}
+      const list=el('div','shopping-items');items.forEach(i=>list.append(renderRow(i,today)));section.append(heading,list);visitBody.append(section);
+    }
+  }
+  async function loadVisit({showCached=true,allowInactive=false}={}){
+    ensureAccount();const active=visitView.classList.contains('active');if(!active&&!allowInactive)return;
+    if(!key()){if(active){status('');showMessage('Open Settings and connect Travel first.')}return}
+    if(active){if(showCached&&(state.savedAt||state.items.length||Object.keys(state.pending).length)){render();syncStatus()}else if(!state.savedAt&&!state.items.length){status('Loading…');showMessage('Loading visit list…')}}
+    if(navigator.onLine===false){if(active){render();syncStatus()}return}
+    if(loading||(!Object.keys(state.pending).length&&lastLoadedAt&&Date.now()-lastLoadedAt<60000))return;
+    loading=true;const started=revision,owner=state.account;
+    try{
+      const data=await postVisit('visitRecordList');
+      if(owner!==account())return;
+      if(data.version!==2||!Array.isArray(data.items)||data.items.some(i=>!validId(i.id))||new Set(data.items.map(i=>i.id)).size!==data.items.length)throw Error('Visit backend version unavailable');
+      // A response that predates local changes must never replace them.
+      if(started===revision){
+        const merged=new Map(data.items.map(i=>[i.id,normalize(i)]));
+        for(const p of Object.values(state.pending)){if(p.deleted)merged.delete(p.item.id);else merged.set(p.item.id,p.item)}
+        persist({...state,items:[...merged.values()],savedAt:Date.now()});lastLoadedAt=Date.now();
       }
-      return;
-    }
-
-    if (active) {
-      if (showCached && cachedItems) {
-        render(cachedItems);
-      } else {
-        visitStatus.textContent = 'Loading…';
-        setMessage('Loading visit list…');
-      }
-    }
-
-    if (loading || (cachedItems && Date.now() - lastLoadedAt < 60000)) {
-      return;
-    }
-    loading = true;
-    const readVersions = new Map(stateVersions);
-    const pendingAtStart = new Set(pendingStates.keys());
-    try {
-      const data = await postVisit('visitList');
-      lastLoadedAt = data.__lexiOffline ? 0 : Date.now();
-      const nextItems = (Array.isArray(data.items) ? data.items : []).map(item => {
-        const key = itemKey(item);
-        // A read started before a local edit may finish after its write.
-        // Keep that choice even if it is no longer in pendingStates.
-        if ((pendingAtStart.has(key) || stateVersions.get(key) !== readVersions.get(key)) && confirmedStates.has(key)) {
-          item.visited = confirmedStates.get(key);
-        }
-        return applyPendingState(item);
-      });
-      // Unchanged rows retain the objects used by their event handlers.
-      if (JSON.stringify(nextItems) !== JSON.stringify(cachedItems)) cachedItems = nextItems;
-      writeCache(cachedItems);
-      if (visitView.classList.contains('active')) {
-        render(cachedItems);
-      }
-      if (data.__lexiOffline && visitView.classList.contains('active')) visitStatus.textContent = 'Showing saved list · refresh pending';
-    } catch (error) {
-      if (visitView.classList.contains('active')) {
-        if (cachedItems) {
-          render(cachedItems);
-          visitStatus.textContent = 'Showing saved list · refresh failed';
-        } else {
-          visitStatus.textContent = '';
-          setMessage(`Visit list could not load: ${error.message}`, true);
-        }
-      }
-    } finally {
-      loading = false;
-    }
+      if(active||visitView.classList.contains('active')){render();syncStatus()}
+    }catch(e){if(visitView.classList.contains('active')){if(state.savedAt||state.items.length||Object.keys(state.pending).length){render();status('Showing saved list · refresh failed')}else{showMessage('Visit list unavailable. Tap refresh to retry.');status(e.message)}}}
+    finally{loading=false;void flush()}
   }
-
-  window.addEventListener('pageshow', refreshPlanControls);
-  window.addEventListener('focus', refreshPlanControls);
-  window.addEventListener('storage', event => {
-    if (event.key === PLAN_KEY) refreshPlanControls();
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) refreshPlanControls();
-  });
-  setInterval(refreshPlanControls, 60000);
-
-  visitTab.addEventListener('click', () => {
-    void loadVisit({ showCached: true });
-  });
-
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) void loadVisit({});
-  });
-  window.addEventListener('pageshow', () => { void loadVisit({}); });
-
-  if (cachedItems && visitView.classList.contains('active')) render(cachedItems);
-  if (visitView.classList.contains('active')) {
-    loadVisit({ showCached: true });
-  } else if (localStorage.getItem(KEY_STORAGE)) {
-    setTimeout(() => loadVisit({ showCached: false, allowInactive: true }), 1800);
-  }
+  function resume(){ensureAccount();render();void flush();void loadVisit()}
+  visitTab.addEventListener('click',()=>void loadVisit());
+  window.addEventListener('pageshow',resume);window.addEventListener('focus',resume);
+  window.addEventListener('online',()=>{lastLoadedAt=0;resume()});window.addEventListener('offline',()=>{if(visitView.classList.contains('active'))syncStatus()});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)resume()});
+  setInterval(()=>{if(!document.hidden){render();void flush()}},30000);
+  if(visitView.classList.contains('active')){render();void loadVisit()}else if(key())setTimeout(()=>void loadVisit({showCached:false,allowInactive:true}),1800);
 })();

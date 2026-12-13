@@ -20,9 +20,27 @@
 #notesView #noteView{font-size:13px;}
 #notesView #noteView .read-title,#notesView #noteView .title-input{font-size:18px;line-height:1.2;}
 #notesView #noteView .read-title{margin:3px 0 8px;}
-#notesView #noteView .read-body{font-size:13px;line-height:1.32;}
+#notesView #noteView .read-body{font-size:14px;line-height:1.32;}
 #notesView #noteView .note-toolbar{margin-bottom:6px;min-height:35px;}
-#notesView #noteView .body-input{font-size:16px;line-height:1.32;padding:4px 2px 12px;min-height:45dvh;}
+#notesView #noteView .body-input{font-size:14px;line-height:1.32;padding:4px 2px 6px;min-height:0;}
 #notesView #noteView .title-input{padding-bottom:5px;}
 #notesView #noteView .format-bar{padding:3px 0 5px;}
 #notesView #noteView .read-line,#notesView #noteView .check-toggle,#notesView #noteView .read-body a{touch-action:pan-y pinch-zoom;}
+
+/* Edit mode has exactly one vertical scroll area, the textarea. Bound the
+   full flex chain to the available Notes panel rather than reserving a
+   second viewport-sized blank area below the editor. Read/list views retain
+   their original outer scroller. */
+body.lexi-notebook-active #notesView.active:has(#noteView:not([hidden]) #editMode:not([hidden])){overflow:hidden;}
+#notesView:has(#noteView:not([hidden]) #editMode:not([hidden])) .notebook-surface{height:100%;min-height:0;padding-bottom:4px;}
+#notesView:has(#noteView:not([hidden]) #editMode:not([hidden])) .notebook-content,
+#notesView:has(#noteView:not([hidden]) #editMode:not([hidden])) #noteView,
+#notesView:has(#noteView:not([hidden]) #editMode:not([hidden])) #noteContent,
+#notesView #editMode:not([hidden]){display:flex;flex:1 1 0;flex-direction:column;min-height:0;overflow:hidden;}
+#notesView #noteView:has(#editMode:not([hidden])) .note-toolbar,
+#notesView #editMode .title-input,
+#notesView #editMode .format-bar,
+#notesView #editMode .edit-footer{flex:0 0 auto;}
+#notesView #editMode .body-input{display:block;flex:1 1 0;min-height:0;height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-text-size-adjust:100%;text-size-adjust:100%;}
+#notesView #editMode .edit-footer{min-height:0;line-height:1.2;}
+#notesView #editMode #saveStatus:empty{display:none;}

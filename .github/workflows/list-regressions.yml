@@ -66,7 +66,10 @@ jobs:
           PLAYWRIGHT_MODULE: ${{ runner.temp }}/list-test-deps/node_modules/playwright
         run: |
           git worktree add --detach "$RUNNER_TEMP/travel-v121" c6bbbd7d7c57d10bd9599b15a98ebd60a207532a
-          node tests/phase22-browser.mjs "$RUNNER_TEMP/travel-v121" "$RUNNER_TEMP/travel-phase22-evidence"
+          for trial in 1 2 3; do
+            node tests/phase22-browser.mjs "$RUNNER_TEMP/travel-v121" "$RUNNER_TEMP/travel-phase22-evidence/self-$trial" --baseline-only
+          done
+          node tests/phase22-browser.mjs "$RUNNER_TEMP/travel-v121" "$RUNNER_TEMP/travel-phase22-evidence/comparison"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

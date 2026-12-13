@@ -3,9 +3,9 @@ import fs from 'node:fs';import assert from 'node:assert/strict';
 const root=new URL('../',import.meta.url).pathname;
 const win=new Window({url:'https://fixture.test/lexi-travel/index.html',settings:{disableJavaScriptFileLoading:true,disableCSSFileLoading:true}});
 const errors=[],writes=[];win.addEventListener('error',e=>errors.push(e.message));win.confirm=()=>true;
-win.localStorage.setItem('lexiTravelApiKey','fixture');
+win.localStorage.setItem('lexiTravelApiKey','fixture');win.sessionStorage.setItem('lexiNotesPinSessionV1','fixture-only');
 const now=new Date().toISOString();let notes=[{ID:'fixture-note',Title:'Daily',Body:'[ ] Task\nOrdinary line\nhttps://example.com\n[ ] Second task',Pinned:false,Locked:false,Archived:false,'Updated At':now,'Created At':now}];
-win.fetch=async(input,init={})=>{const url=new URL(String(input));const p=init.method==='POST'?new URLSearchParams(init.body):url.searchParams;const rawAction=p.get('action');const action=String(rawAction||'').replace(/^notes/,'');let d={ok:true};if(rawAction!=='data'){assert.match(rawAction,/^notes/);assert.equal(p.get('key'),'fixture')}
+win.fetch=async(input,init={})=>{const url=new URL(String(input));const p=init.method==='POST'?new URLSearchParams(init.body):url.searchParams;const rawAction=p.get('action');const action=String(rawAction||'').replace(/^notes/,'');let d={ok:true};if(rawAction!=='data'){assert(!p.has('pin'));assert(!['lock','setpin','ping'].includes(action));assert.match(rawAction,/^notes/);assert.equal(p.get('key'),'fixture')}
 if(p.get('includeNotes')==='1'){d.notes=[{ID:'thyroid-labs',Category:'read-only',Title:'Thyroid Labs',Body:JSON.stringify({blocks:[{type:'schedule',heading:'Lab history',columns:['A','B','C','D','E'],rows:[['1','2','3','4','5']]},{type:'schedule',heading:'Medication Timeline',columns:['Date','Detail'],rows:[['1','Fixture']]}]})}];}
 else if(action==='list'){d.notes=notes.filter(n=>!n.Archived);d.deletedIds=notes.filter(n=>n.Archived).map(n=>n.ID);d.pinConfigured=false;}
 else if(action==='get'){d.note=notes.find(n=>n.ID===p.get('id'));}
@@ -17,7 +17,7 @@ for(const file of scripts.filter(f=>f.startsWith('notebook/')||f==='notebook-hos
 win.document.getElementById('calendarView').classList.remove('active');win.document.getElementById('notesView').classList.add('active');
 win.document.dispatchEvent(new win.Event('DOMContentLoaded'));
 const wait=ms=>new Promise(r=>setTimeout(r,ms));const click=s=>{const e=win.document.querySelector(s);assert(e,s);e.click()};
-await wait(300);assert.equal(errors.length,0,errors.join('\n'));assert.equal(win.localStorage.getItem('lexiNotesApiKey'),null);assert(win.document.querySelector('#connectView').hidden);assert(win.document.querySelector('#notesList').textContent.includes('Daily'));assert(win.document.querySelector('#notesList').textContent.includes('Thyroid Labs'));
+await wait(300);assert.equal(win.sessionStorage.getItem('lexiNotesPinSessionV1'),null);assert(!win.document.querySelector('#lockedGate,#pinDialog,.lock-card-btn,.delete-card-btn'));assert.equal(errors.length,0,errors.join('\n'));assert.equal(win.localStorage.getItem('lexiNotesApiKey'),null);assert(win.document.querySelector('#connectView').hidden);assert(win.document.querySelector('#notesList').textContent.includes('Daily'));assert(win.document.querySelector('#notesList').textContent.includes('Thyroid Labs'));
 
 assert.equal(win.document.querySelectorAll('#notesView .note-list-heading').length,0);
 assert.equal(win.document.querySelector('#searchInput').getAttribute('placeholder'),null);
@@ -64,4 +64,5 @@ win.localStorage.setItem('lexiTravelNoteDraftsV1',JSON.stringify({'restart-fixtu
 win.localStorage.setItem('lexiNotesPendingUpsertsV1',JSON.stringify({[restartId]:{id:restartId,title:'Restart fixture',body:'Exact restart body',pinned:false,locked:false,_pendingToken:'fixture-token'}}));
 await win.lexiNotesRetryPendingWrites();await win.lexiNotesRetryPendingWrites();assert.equal(notes.filter(n=>n.ID===restartId).length,1);assert.equal(writes.filter(w=>w.action==='upsert'&&w.id===restartId).length,1);
 assert.deepEqual(JSON.parse(win.localStorage.getItem('lexiTravelNoteDraftsV1')||'{}'),{});
+click('#backBtn');const shell=win.document.querySelector('.note-row-shell');const titleToDelete=shell.querySelector('.note-title').textContent;const rowId=shell.dataset.rowId;const rowTitle=shell.querySelector('.note-main');await swipe(rowTitle,120,80,-80,0);assert(shell.classList.contains('revealed'));let prompt='';win.confirm=s=>{prompt=s;return false};shell.querySelector('.note-row-delete').click();assert.equal(prompt,'Delete '+titleToDelete+'?');assert(!notes.find(n=>n.ID===rowId).Archived);win.confirm=()=>true;shell.querySelector('.note-row-delete').click();await wait(300);assert.equal(notes.filter(n=>n.ID===rowId&&n.Archived).length,1);assert.equal(writes.filter(w=>w.action==='delete'&&w.id===rowId).length,1);assert(!win.document.querySelector('.note-row-shell[data-row-id="'+rowId+'"]'));assert.equal(Object.keys(JSON.parse(win.localStorage.getItem('lexiNotesPendingDeletesV1')||'{}')).length,0);
 await win.happyDOM.close();console.log('PASS native single-key Notes UI, checklist, edit, pin, protected linked projection');

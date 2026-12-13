@@ -6,29 +6,25 @@
   const PENDING_STORAGE = 'lexiNotesPendingUpsertsV1';
   const DELETE_STORAGE = 'lexiNotesPendingDeletesV1';
   const VIEW_STORAGE = 'lexiNotesLastViewV1';
-  const PIN_SESSION = 'lexiNotesPinSessionV1';
+  // Remove only the obsolete PIN session, never the note caches or queues.
+  try{if(sessionStorage.getItem('lexiNotesPinSessionV1')!==null)sessionStorage.removeItem('lexiNotesPinSessionV1')}catch(_){}
 
   const $ = id => document.getElementById(id);
   const topbar=$('topbar'), connectView=$('connectView'), listView=$('listView'), noteView=$('noteView');
   const searchInput=$('searchInput'), clearSearchBtn=$('clearSearchBtn'), notesList=$('notesList'), emptyState=$('emptyState'), syncStatus=$('syncStatus');
   const connectBtn=$('connectBtn'), connectError=$('connectError'), refreshBtn=$('refreshBtn'), newNoteBtn=$('newNoteBtn');
   const backBtn=$('backBtn'), editBtn=$('editBtn'), emailBtn=$('emailBtn'), shareBtn=$('shareBtn'), deleteBtn=$('deleteBtn'), saveBtn=$('saveBtn');
-  const lockedGate=$('lockedGate'), unlockBtn=$('unlockBtn'), noteContent=$('noteContent'), readMode=$('readMode'), readTitle=$('readTitle'), readBody=$('readBody');
+  const noteContent=$('noteContent'), readMode=$('readMode'), readTitle=$('readTitle'), readBody=$('readBody');
   const editMode=$('editMode'), titleInput=$('titleInput'), bodyInput=$('bodyInput'), formatBar=$('formatBar'), saveStatus=$('saveStatus'), toast=$('toast');
-  const pinDialog=$('pinDialog'), pinForm=$('pinForm'), pinDialogTitle=$('pinDialogTitle'), pinDialogText=$('pinDialogText'), pinInput=$('pinInput'), pinConfirmInput=$('pinConfirmInput'), pinError=$('pinError'), pinCancelBtn=$('pinCancelBtn'), pinSubmitBtn=$('pinSubmitBtn');
 
-  let notes=[], activeId='', activeNote=null, pinConfigured=false, pinResolver=null, pinMode='unlock', dirty=false, searchTimer=0, toastTimer=0, interactionRevision=0;
+  let notes=[], activeId='', activeNote=null, dirty=false, toastTimer=0, interactionRevision=0;
   const isTrue=v=>v===true||String(v||'').toLowerCase()==='true';
   const cleanTitle=v=>String(v||'').trim()==='Untitled Note'?'':String(v||'');
   const isBlankNote=(title,body)=>!cleanTitle(title).trim()&&!String(body||'').trim();
   const noteId=()=>`travel-note-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,9)}`;
-  const sessionPin=()=>sessionStorage.getItem(PIN_SESSION)||'';
 
   const ICONS={
     star:`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z"/></svg>`,
-    lock:`<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>`,
-    unlock:`<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M9 10V7a4 4 0 0 1 7-2.6"/></svg>`,
-    trash:`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="m9 7 .7-2h4.6l.7 2"/><path d="m6.5 7 .8 13h9.4l.8-13"/><path d="M10 11v5M14 11v5"/></svg>`
   };
 
   function apiReady(){return /^https:\/\/script\.google\.com\/macros\/s\//.test(API_URL)}
@@ -103,7 +99,7 @@
   function readPendingDeletes(){try{return JSON.parse(localStorage.getItem(DELETE_STORAGE)||'{}')||{}}catch(_){return {}}}
   function locallyDeleted(id){return Boolean(readPendingDeletes()[id]||window.lexiNotesIsDeleted?.(id))}
   function noteInteraction(){interactionRevision+=1}
-  function saveCache(){const safe=notes.filter(n=>!locallyDeleted(n.ID)).map(n=>({...n,Body:isTrue(n.Locked)?'':String(n.Body||'')}));localStorage.setItem(CACHE_STORAGE,JSON.stringify({savedAt:Date.now(),notes:safe,pinConfigured}))}
+  function saveCache(){const safe=notes.filter(n=>!locallyDeleted(n.ID)).map(n=>({...n,Body:isTrue(n.Locked)?'':String(n.Body||'')}));localStorage.setItem(CACHE_STORAGE,JSON.stringify({savedAt:Date.now(),notes:safe}))}
   function mergePending(serverNotes){
     const merged=Array.isArray(serverNotes)?serverNotes.map(n=>({...n,Title:cleanTitle(n.Title)})):[];
     const pending=readPending(),serverIds=new Set(merged.map(n=>String(n.ID))),entries=Object.entries(pending);let changed=false;
@@ -142,9 +138,9 @@
     for(const [id,entry] of Object.entries(readPendingDeletes())){
       if(navigator.onLine===false)return;
       try{
-        const pin=entry.locked?sessionPin():'';
-        if(entry.locked&&!pin)throw new Error('PIN needed to finish deleting locked note');
-        await requestPost('delete',{id,pin});
+        // Preserve any unexpected protected legacy deletion for manual recovery.
+        if(entry.locked)throw new Error('Legacy deletion requires recovery');
+        await requestPost('delete',{id});
         const latest=readPendingDeletes();
         if(latest[id]?.token===entry.token){delete latest[id];localStorage.setItem(DELETE_STORAGE,JSON.stringify(latest))}
         updateSyncStatus();
@@ -164,13 +160,9 @@
       }
     }
   }
-  async function flushPendingForId(id){
-    await flushPending();
-    if(readPending()[id])throw new Error('Changes are saved on this device and waiting to sync');
-  }
   function formatDate(v){const t=Date.parse(v||'');if(!Number.isFinite(t))return'';return new Intl.DateTimeFormat(undefined,{month:'short',day:'numeric',year:new Date(t).getFullYear()===new Date().getFullYear()?undefined:'numeric'}).format(new Date(t))}
   function current(){return notes.find(n=>String(n.ID)===String(activeId))||activeNote}
-  function setToolbarMode(mode){const editing=mode==='edit',locked=mode==='locked';editBtn.hidden=editing||locked;emailBtn.hidden=editing||locked;shareBtn.hidden=editing||locked;deleteBtn.hidden=editing||locked;saveBtn.hidden=!editing}
+  function setToolbarMode(mode){const editing=mode==='edit';editBtn.hidden=editing;emailBtn.hidden=editing;shareBtn.hidden=editing;deleteBtn.hidden=editing;saveBtn.hidden=!editing}
   function showToast(message,error=false){clearTimeout(toastTimer);toast.textContent=message;toast.classList.toggle('error',error);toast.hidden=false;toastTimer=setTimeout(()=>{toast.hidden=true},2200)}
 
   async function requestGet(action,params={}){
@@ -196,7 +188,7 @@
     window.LexiLinkedNote.open();
   }
   document.getElementById('linkedBackBtn').addEventListener('click',()=>{noteInteraction();showList()});
-  function previewFor(note){if(isTrue(note.Locked))return'Locked note';return String(note.Body||'').replace(/\s+/g,' ').trim()||'Empty note'}
+  function previewFor(note){return String(note.Body||'').replace(/\s+/g,' ').trim()||'Empty note'}
   function iconButton(name,classes,label,title){const b=document.createElement('button');b.type='button';b.className=classes;b.innerHTML=ICONS[name];b.setAttribute('aria-label',label);b.title=title;return b}
   function appendNoteCard(note,target){
     const card=document.createElement('div');card.className='note-card';
@@ -211,13 +203,13 @@
     const pin=iconButton('star','card-action-btn pin-card-btn'+(isTrue(note.Pinned)?' pinned':''),isTrue(note.Pinned)?'Unpin note':'Pin note',isTrue(note.Pinned)?'Unpin':'Pin');
     if(isTrue(note.Pinned))pin.querySelector('svg').style.fill='currentColor';
     pin.addEventListener('click',()=>togglePin(note));
-    const locked=isTrue(note.Locked);
-    const lock=iconButton(locked?'lock':'unlock','card-action-btn lock-card-btn'+(locked?' locked':''),locked?'Unlock note':'Lock note',locked?'Unlock':'Lock');
-    lock.addEventListener('click',()=>toggleLock(note));
-    const del=iconButton('trash','card-action-btn delete-card-btn','Delete note','Delete');del.addEventListener('click',()=>deleteNote(note,false));
-    controls.append(pin,lock,del);inner.append(main,controls);card.append(inner);target.append(card);
+    const shell=document.createElement('div');shell.className='note-row-shell';shell.dataset.rowId=String(note.ID);
+    const del=document.createElement('button');del.type='button';del.className='note-row-delete';del.textContent='Delete';del.setAttribute('aria-label','Delete '+(cleanTitle(note.Title).trim()||'this note'));del.addEventListener('click',()=>deleteNote(note,false));
+    controls.append(pin);inner.append(main,controls);card.append(inner);shell.append(del,card);target.append(shell);
   }
+  const noteSwipe=window.LexiRowSwipe({root:listView,body:notesList,shellSelector:'.note-row-shell',surfaceSelector:'.note-card',deleteSelector:'.note-row-delete',excludeSelector:'select,input,a,.pin-card-btn,.note-row-delete',onStart:noteInteraction});
   function renderList(){
+    noteSwipe.cancelTouch();noteSwipe.closeReveal();
     const q=searchInput.value.trim().toLowerCase();clearSearchBtn.hidden=!q;
     const data=notes.filter(n=>!isTrue(n.Archived)&&!locallyDeleted(n.ID)).filter(n=>!q||`${n.Title||''}\n${isTrue(n.Locked)?'':n.Body||''}`.toLowerCase().includes(q)).sort((a,b)=>Date.parse(b['Updated At']||0)-Date.parse(a['Updated At']||0));
     const pinned=data.filter(n=>isTrue(n.Pinned)),regular=data.filter(n=>!isTrue(n.Pinned));
@@ -229,11 +221,9 @@
   function linkify(target,text){const re=/(?:https?:\/\/|www\.)[^\s<]+/gi;let last=0,m;while((m=re.exec(text))){let shown=m[0],url=shown.startsWith('www.')?`https://${shown}`:shown,trailing='';while(/[),.;!?]$/.test(shown)){trailing=shown.slice(-1)+trailing;shown=shown.slice(0,-1);url=url.slice(0,-1)}if(m.index>last)target.append(document.createTextNode(text.slice(last,m.index)));const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener noreferrer';a.textContent=shown;target.append(a);if(trailing)target.append(document.createTextNode(trailing));last=m.index+m[0].length}if(last<text.length)target.append(document.createTextNode(text.slice(last)))}
   function checkIcon(checked){return checked?'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 2.6 2.6L16.5 9"/></svg>':'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/></svg>'}
   function renderBody(text){readBody.replaceChildren();String(text||'').split('\n').forEach((line,lineIndex)=>{const row=document.createElement('div');row.className='read-line';const c=line.match(/^(\s*)\[( |x|X)\]\s*(.*)$/),b=line.match(/^(\s*)[•*-]\s+(.*)$/),n=line.match(/^(\s*)(\d+)\.\s+(.*)$/);if(c){row.classList.add('check');const checked=String(c[2]).toLowerCase()==='x';const mark=document.createElement('button');mark.type='button';mark.className='marker check-toggle';mark.dataset.checkLine=String(lineIndex);mark.innerHTML=checkIcon(checked);mark.setAttribute('aria-label',checked?'Mark incomplete':'Mark complete');mark.setAttribute('aria-pressed',String(checked));const t=document.createElement('span');linkify(t,c[3]||'');row.append(mark,t)}else if(b){const mark=document.createElement('span');mark.className='marker';mark.textContent='•';const t=document.createElement('span');linkify(t,b[2]||'');row.append(mark,t)}else if(n){const mark=document.createElement('span');mark.className='marker';mark.textContent=`${n[2]}.`;const t=document.createElement('span');linkify(t,n[3]||'');row.append(mark,t)}else if(line==='---'){row.append(document.createElement('hr'))}else linkify(row,line||' ');readBody.append(row)})}
-  function paintNote(note){activeNote=note;readTitle.textContent=cleanTitle(note.Title);readTitle.hidden=!cleanTitle(note.Title).trim();renderBody(note.Body||'');lockedGate.hidden=true;noteContent.hidden=false;readMode.hidden=false;editMode.hidden=true;dirty=false;setToolbarMode('read')}
+  function paintNote(note){activeNote=note;readTitle.textContent=cleanTitle(note.Title);readTitle.hidden=!cleanTitle(note.Title).trim();renderBody(note.Body||'');noteContent.hidden=false;readMode.hidden=false;editMode.hidden=true;dirty=false;setToolbarMode('read')}
 
-  async function openNote(id,remember=true){if(remember)noteInteraction();activeId=id;const indexNote=notes.find(n=>String(n.ID)===String(id)&&!isTrue(n.Archived));if(!indexNote)return false;topbar.hidden=true;listView.hidden=true;connectView.hidden=true;noteView.hidden=false;newNoteBtn.hidden=true;if(remember)rememberView('note',id);if(isTrue(indexNote.Locked)&&!indexNote.Body){noteContent.hidden=true;lockedGate.hidden=false;activeNote=indexNote;setToolbarMode('locked');return true}paintNote(indexNote);return true}
-  async function unlockActive(){noteInteraction();const pin=sessionPin()||await askPin('unlock');if(!pin)return;try{const d=await requestGet('get',{id:activeId,pin});d.note.Title=cleanTitle(d.note.Title);sessionStorage.setItem(PIN_SESSION,pin);const i=notes.findIndex(n=>String(n.ID)===String(activeId));if(i>=0)notes[i]={...notes[i],...d.note};paintNote(d.note);setSyncStatus('Unlocked for this session','Unlocked')}catch(e){sessionStorage.removeItem(PIN_SESSION);showToast(e.message,true)}}
-
+  async function openNote(id,remember=true){if(remember)noteInteraction();activeId=id;const indexNote=notes.find(n=>String(n.ID)===String(id)&&!isTrue(n.Archived));if(!indexNote)return false;if(isTrue(indexNote.Locked)){showToast('Refresh Notes before opening this record.',true);return false}topbar.hidden=true;listView.hidden=true;connectView.hidden=true;noteView.hidden=false;newNoteBtn.hidden=true;if(remember)rememberView('note',id);paintNote(indexNote);return true}
   function enterEdit(focusTarget='body'){const n=current();if(!n)return;noteInteraction();readMode.hidden=true;editMode.hidden=false;setToolbarMode('edit');titleInput.value=cleanTitle(n.Title);bodyInput.value=n.Body||'';dirty=false;saveStatus.textContent='';setTimeout(()=>{if(focusTarget==='title'){titleInput.focus();titleInput.setSelectionRange(0,titleInput.value.length)}else{bodyInput.focus();const end=bodyInput.value.length;bodyInput.setSelectionRange(end,end)}},20)}
   function markDirty(){
     dirty=true;noteInteraction();
@@ -246,7 +236,7 @@
     try{queuePending(payloadForNote(n,now));saveCache();saveStatus.textContent='Saved on device';updateSyncStatus()}
     catch(_){saveStatus.textContent='Device storage full · keep this note open'}
   }
-  function payloadForNote(n,now){return{id:n.ID,title:String(n.Title||''),body:String(n.Body||''),pinned:isTrue(n.Pinned),locked:isTrue(n.Locked),pin:isTrue(n.Locked)?sessionPin():'',localUpdatedAt:now,createdAt:n['Created At']||now}}
+  function payloadForNote(n,now){return{id:n.ID,title:String(n.Title||''),body:String(n.Body||''),pinned:isTrue(n.Pinned),locked:false,localUpdatedAt:now,createdAt:n['Created At']||now}}
   function captureDraft(){
     const n=current();if(!n||editMode.hidden)return null;
     const now=new Date().toISOString(),title=titleInput.value.trim(),body=bodyInput.value.replace(/\r/g,'');
@@ -260,14 +250,9 @@
   }
   function syncDraft(note,payload){
     if(!payload)return;
-    if(!payload.locked){
-      queuePending(payload);updateSyncStatus();
-      showToast(navigator.onLine===false?'Saved on device · will sync online':'Saved on device');
-      flushPending();return;
-    }
-    requestPost('upsert',payload).then(d=>{
-      note['Updated At']=d.updatedAt||note['Updated At'];saveCache();showToast('Saved');
-    }).catch(e=>{showToast(`Save failed: ${e.message}`,true)});
+    queuePending(payload);updateSyncStatus();
+    showToast(navigator.onLine===false?'Saved on device · will sync online':'Saved on device');
+    flushPending();
   }
   function saveAndStay(){const draft=captureDraft();if(!draft)return;if(draft.discarded){showList();showToast('Blank note discarded');return}paintNote(draft.note);syncDraft(draft.note,draft.payload)}
   function goBack(){noteInteraction();if(!editMode.hidden){const draft=captureDraft();showList();if(draft&&!draft.discarded)syncDraft(draft.note,draft.payload)}else showList()}
@@ -281,32 +266,11 @@
 
   async function createNote(){noteInteraction();const id=noteId(),now=new Date().toISOString(),n={ID:id,'Created At':now,'Updated At':now,Title:'',Body:'',Pinned:false,Locked:false,Archived:false,'Sort Order':9999,_localOnly:true};notes.unshift(n);activeId=id;topbar.hidden=true;listView.hidden=true;noteView.hidden=false;newNoteBtn.hidden=true;rememberView('note',id);paintNote(n);enterEdit('title');markDirty()}
   async function togglePin(note){if(!note)return;noteInteraction();const previous=isTrue(note.Pinned),next=!previous;note.Pinned=next;saveCache();renderList();try{await requestPost('pin',{id:note.ID,pinned:next})}catch(e){note.Pinned=previous;saveCache();renderList();showToast(e.message,true)}}
-  async function toggleLock(note){
-    if(!note)return;noteInteraction();
-    const next=!isTrue(note.Locked);
-    if(next){
-      try{await flushPendingForId(note.ID)}
-      catch(e){showToast(`Lock failed: unsaved changes could not sync · ${e.message}`,true);return}
-    }
-    if(!pinConfigured){const pin=await askPin('setup');if(!pin)return;try{await requestPost('setpin',{pin});pinConfigured=true;sessionStorage.setItem(PIN_SESSION,pin)}catch(e){showToast(e.message,true);return}}
-    let pin=sessionPin();if(!pin){pin=await askPin('unlock');if(!pin)return}
-    if(next){
-      const previousBody=String(note.Body||'');note.Locked=true;note.Body='';sessionStorage.setItem(PIN_SESSION,pin);saveCache();renderList();
-      requestPost('lock',{id:note.ID,locked:true,pin}).catch(e=>{note.Locked=false;note.Body=previousBody;saveCache();renderList();sessionStorage.removeItem(PIN_SESSION);showToast(e.message,true)});
-    }else{
-      try{
-        const d=await requestGet('get',{id:note.ID,pin});
-        const previous={...note};Object.assign(note,d.note,{Locked:false});sessionStorage.setItem(PIN_SESSION,pin);saveCache();renderList();
-        requestPost('lock',{id:note.ID,locked:false,pin}).catch(e=>{Object.assign(note,previous,{Body:''});saveCache();renderList();showToast(e.message,true)});
-      }catch(e){sessionStorage.removeItem(PIN_SESSION);showToast(e.message,true)}
-    }
-  }
   async function deleteNote(note,fromDetail=false){
-    if(!note||!confirm(`Delete ${note.Title?`“${note.Title}”`:'this note'}?`))return;noteInteraction();
-    let pin='';if(isTrue(note.Locked)){pin=sessionPin()||await askPin('unlock');if(!pin)return}
+    if(!note||isTrue(note.Locked)||!confirm(`Delete ${cleanTitle(note.Title).trim()||'this note'}?`))return;noteInteraction();
     const index=notes.findIndex(n=>String(n.ID)===String(note.ID));if(index<0)return;
     const deletes=readPendingDeletes();
-    deletes[note.ID]={token:pendingToken(),locked:isTrue(note.Locked)};
+    deletes[note.ID]={token:pendingToken(),locked:false};
     localStorage.setItem(DELETE_STORAGE,JSON.stringify(deletes));
     clearPending(note.ID);
     notes.splice(index,1);saveCache();if(fromDetail)showList();else renderList();
@@ -325,11 +289,6 @@
   function applyTool(t){if(t==='bullet')return replaceLines(l=>`• ${stripPrefix(l)}`);if(t==='number')return replaceLines((l,i)=>`${i+1}. ${stripPrefix(l)}`);if(t==='check')return replaceLines(l=>`[ ] ${stripPrefix(l)}`);if(t==='indent')return replaceLines(l=>`  ${l}`);if(t==='outdent')return replaceLines(l=>l.startsWith('  ')?l.slice(2):l.startsWith(' ')?l.slice(1):l);if(t==='date'){const d=new Date(),iso=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`,s=bodyInput.selectionStart;bodyInput.setRangeText(`${s>0&&bodyInput.value[s-1]!=='\n'?'\n':''}${iso} — `,s,bodyInput.selectionEnd,'end');bodyInput.focus();markDirty();return}if(t==='undo'||t==='redo'){bodyInput.focus();try{document.execCommand(t)}catch(_){}markDirty()}}
   function listContinue(e){if((e.type==='beforeinput'?e.inputType!=='insertLineBreak'&&e.inputType!=='insertParagraph':e.key!=='Enter')||e.isComposing||e.shiftKey||e.metaKey||e.ctrlKey||e.altKey||bodyInput.selectionStart!==bodyInput.selectionEnd)return;const text=bodyInput.value,caret=bodyInput.selectionStart,ls=text.lastIndexOf('\n',Math.max(0,caret-1))+1,line=text.slice(ls,caret),m=line.match(/^(\s*)([•*-]\s+|\[(?: |x|X)\]\s+|(\d+)\.\s+)(.*)$/);if(!m)return;e.preventDefault();const ind=m[1]||'',p=m[2]||'',c=m[4]||'';if(!c.trim())bodyInput.setRangeText(ind,ls,caret,'end');else{let np=p;if(/^\[(?: |x|X)\]\s+/.test(p))np='[ ] ';if(m[3])np=`${Number(m[3])+1}. `;bodyInput.setRangeText(`\n${ind}${np}`,caret,caret,'end')}markDirty()}
 
-  function askPin(mode){pinMode=mode;pinError.textContent='';pinInput.value='';pinConfirmInput.value='';pinConfirmInput.hidden=mode!=='setup';pinDialogTitle.textContent=mode==='setup'?'Set Notes PIN':'Unlock note';pinDialogText.textContent=mode==='setup'?'Choose a PIN for locked notes. It is not stored in the app.':'Enter your Notes PIN.';pinSubmitBtn.textContent=mode==='setup'?'Set PIN':'Unlock';pinDialog.showModal();setTimeout(()=>pinInput.focus(),20);return new Promise(resolve=>{pinResolver=resolve})}
-  function finishPin(value){pinDialog.close();const r=pinResolver;pinResolver=null;if(r)r(value)}
-  pinCancelBtn.addEventListener('click',()=>finishPin(''));
-  pinForm.addEventListener('submit',e=>{e.preventDefault();const p=pinInput.value;if(pinMode==='setup'){if(p.length<4){pinError.textContent='Use at least 4 characters.';return}if(p!==pinConfirmInput.value){pinError.textContent='PINs do not match.';return}}if(!p){pinError.textContent='Enter your PIN.';return}finishPin(p)});
-
   let loadFlight=null;
   function load(show=true){
     if(loadFlight)return loadFlight;
@@ -342,21 +301,17 @@
     const startedRevision=interactionRevision;
     if(show)setSyncStatus('Refreshing…');
     try{
-      const d=await requestGet('list');pinConfigured=Boolean(d.pinConfigured);
+      const d=await requestGet('list');
       if(interactionRevision!==startedRevision||!editMode.hidden){updateSyncStatus();await flushPending();return}
       notes=mergePending(Array.isArray(d.notes)?d.notes:[]);saveCache();restoreLastView();updateSyncStatus();await flushPending();
     }catch(e){
       if(e.message==='Unauthorized'){showConnect('Travel connection not accepted. Check Settings.');return}
       if(interactionRevision!==startedRevision){setSyncStatus(`Sync delayed · ${e.message}`,'Sync delayed');return}
-      const c=readCache();if(c?.notes){notes=mergePending(c.notes);pinConfigured=Boolean(c.pinConfigured);restoreLastView();setSyncStatus('Saved notes · connection unavailable','Unavailable')}else showConnect(e.message);
+      const c=readCache();if(c?.notes){notes=mergePending(c.notes);restoreLastView();setSyncStatus('Saved notes · connection unavailable','Unavailable')}else showConnect(e.message);
     }
   }
 
-  searchInput.addEventListener('input',()=>{
-    clearSearchBtn.hidden=!searchInput.value;clearTimeout(searchTimer);renderList();
-    const q=searchInput.value.trim(),pin=sessionPin();if(!q||!pin)return;
-    searchTimer=setTimeout(async()=>{try{const d=await requestGet('search',{q,pin});(d.notes||[]).forEach(remote=>{remote={...remote,Title:cleanTitle(remote.Title)};const i=notes.findIndex(n=>String(n.ID)===String(remote.ID));if(i>=0)notes[i]={...notes[i],...remote};else notes.push(remote)});renderList()}catch(_){}},350);
-  });
+  searchInput.addEventListener('input',renderList);
   clearSearchBtn.addEventListener('click',()=>{searchInput.value='';renderList();searchInput.focus()});
   refreshBtn.addEventListener('click',()=>{if(document.getElementById('notesView').classList.contains('active'))load(true)});
   newNoteBtn.addEventListener('click',createNote);
@@ -364,7 +319,6 @@
   // A background list read must not replace the active touch target mid-gesture.
   noteView.addEventListener('lexi-note-touch-start',noteInteraction);
   $('linkedNoteView').addEventListener('lexi-note-touch-start',noteInteraction);
-  unlockBtn.addEventListener('click',unlockActive);
   editBtn.addEventListener('click',()=>enterEdit('body'));
   saveBtn.addEventListener('click',saveAndStay);
   emailBtn.addEventListener('click',emailCurrent);
@@ -386,7 +340,7 @@
     if(!initialized){
       initialized=true;
       if(localStorage.getItem(KEY_STORAGE)){
-        const cached=readCache();if(cached?.notes){notes=mergePending(cached.notes);pinConfigured=Boolean(cached.pinConfigured);restoreLastView();updateSyncStatus()}
+        const cached=readCache();if(cached?.notes){notes=mergePending(cached.notes);restoreLastView();updateSyncStatus()}
       }
     }
     if(window.LexiLinkedNote.visible()){window.LexiLinkedNote.open();return}

@@ -14,6 +14,9 @@ let events=[{ID:'event-old',Date:`${m}-24`,Title:'Ordinary fixture',Time:'9:00 A
 let plan=[{ID:'todo1',Month:nm,Text:'Next month task','Due Date':`${nm}-10`,Completed:false},{ID:'overdue-dental',Month:pm,Text:'Dental Cleaning','Due Date':'',Completed:false},{ID:'done-last-month',Month:pm,Text:'Completed old task','Due Date':'',Completed:true}];
 let notes=[{ID:'fixture-note',Title:'Reference note',Category:'Checklist',Body:JSON.stringify({version:1,blocks:[{type:'paragraph',text:'## Fixture heading\n- Normal note body\n[ ] Fixture task'}]}),Archived:false},{ID:'fixture-projection',Title:'Derived reference',Category:'read-only',Body:JSON.stringify({version:1,blocks:[{type:'schedule',heading:'Source history',columns:['Date','A','B','C','D'],rows:[['1','2','3','4','5']]},{type:'schedule',heading:'Source timeline',columns:['Date','Detail'],rows:[['1','Example']]}]}),Archived:false}];
 win.localStorage.setItem('lexiTravelApiKey','fixture');
+// A warm country-rules cache must render the two year headings synchronously,
+// before any startup fetch, promise continuation or timer can run.
+win.localStorage.setItem('lexiTravelCountryRulesCacheV1',JSON.stringify({savedAt:Date.now(),countries:[{Country:'Example',Code:'EX','Calendar Year Limit':160,Enabled:true}]}));
 win.fetch=async(input,init={})=>{const url=new URL(String(input));if(url.origin==='https://fixture.test')return new win.Response(fs.readFileSync(htmlRoot+'index.html','utf8'));
  const p=(init.method||'GET')==='POST'?new URLSearchParams(String(init.body)):url.searchParams;const a=(p.get('action')||'data').toLowerCase();calls.push({action:a,month:p.get('month'),includeNotes:p.get('includeNotes')});let data={ok:true};
  if(a==='noteslist')data={ok:true,notes:[],deletedIds:[],pinConfigured:false};else if(a==='data')data={ok:true,events:structuredClone(events),locations:[],countries:[{Country:'Example',Code:'EX','Calendar Year Limit':160,Enabled:true}],dayOverrides:[],notes:p.get('includeNotes')==='0'?[]:structuredClone(notes)};
@@ -30,7 +33,16 @@ win.fetch=async(input,init={})=>{const url=new URL(String(input));if(url.origin=
  return new win.Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
 };
 let html=fs.readFileSync(htmlRoot+'index.html','utf8');const scripts=[...html.matchAll(/<script src="([^"?]+)[^"]*"><\/script>/g)].map(m=>m[1]);win.document.write(html.replace(/<script[^>]*>[\s\S]*?<\/script>/g,''));
+const firstCountryChildren=[],countryListBefore=win.document.querySelector('#countryList'),originalAppend=countryListBefore.append.bind(countryListBefore);
+countryListBefore.append=(...nodes)=>{for(const n of nodes)firstCountryChildren.push({className:n.className,text:n.textContent});return originalAppend(...nodes)};
 try{win.eval(scripts.map(file=>fs.readFileSync(root+file,'utf8')).join('\n;\n')+'\n;window.fixtureData=()=>appData;window.fixtureRenderCountries=()=>renderCountries(appData.countries);');}catch(e){errors.push(e.stack)}
+assert.equal(errors.length,0,errors.join('\n'));
+const initialYear=new Date().getUTCFullYear(),expectedInitialYears=[String(initialYear),String(initialYear+1)];
+assert.deepEqual([...countryListBefore.querySelectorAll('.country-year-heading')].map(e=>e.textContent),expectedInitialYears,'Cached first render must show both years before any timers run');
+assert.equal(firstCountryChildren[0]?.className,'country-year-heading','First appended Country Days child must be a year heading');
+assert.deepEqual(firstCountryChildren.filter(n=>n.className==='country-year-heading').map(n=>n.text),expectedInitialYears,'Exactly one synchronous two-year cached render');
+countryListBefore.append=originalAppend;
+console.log('PASS first cached Country Days render before timers: '+expectedInitialYears.join(' / '));
 win.document.dispatchEvent(new win.Event('DOMContentLoaded'));win.dispatchEvent(new win.Event('pageshow'));
 const wait=ms=>new Promise(r=>setTimeout(r,ms));const click=s=>{const e=win.document.querySelector(s);assert(e,s);if(e.matches('.tab')){win.document.elementFromPoint=()=>e;e.dispatchEvent(new win.PointerEvent('pointerdown',{bubbles:true,isPrimary:true,pointerId:1,clientX:1,clientY:1}));e.dispatchEvent(new win.PointerEvent('pointerup',{bubbles:true,isPrimary:true,pointerId:1,clientX:1,clientY:1}));}e.click()};
 await wait(600);assert.equal(errors.length,0,errors.join('\n'));assert.equal(win.document.querySelectorAll('.day-cell').length>=28,true);

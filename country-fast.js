@@ -70,17 +70,7 @@
     await originalLoadCountryRules();
   };
 
-  const cached = readCache();
-  if ((!Array.isArray(appData.countries) || !appData.countries.length) && cached.length) {
-    appData.countries = cached;
-    renderCountries(cached);
-  }
-})();
-
-// Country Days hardening: the main renderer historically enforced only the
-// calendar-year limit. Install the enhanced renderer after all synchronous
-// scripts finish so numeric Rolling 12 Limit values are also measured.
-setTimeout(() => {
+  // Install the sole enhanced renderer before restoring or rendering cached data.
   const list = document.getElementById('countryList');
   const status = document.getElementById('countryStatus');
   if (!list || !status || typeof normalizeDateString !== 'function') return;
@@ -296,7 +286,11 @@ setTimeout(() => {
   }
 
   renderCountries = renderCountryDaysEnhanced;
+  const cached = readCache();
+  if ((!Array.isArray(appData.countries) || !appData.countries.length) && cached.length) {
+    appData.countries = cached;
+  }
   if (Array.isArray(appData.countries) && (appData.countries.length || appData.locations?.length)) {
     renderCountryDaysEnhanced(appData.countries);
   }
-}, 0);
+})();

@@ -44,26 +44,20 @@
       if (attempt) await delay(350 + attempt * 180);
       try {
         if (action === 'upsert') {
-          const data = await getJson({ key, action: 'get', id, pin: params.get('pin') || '' });
+          const data = await getJson({ key, action: 'get', id });
           const note = data.note || {};
           const matches = cleanTitle(note.Title) === cleanTitle(params.get('title')) &&
             String(note.Body || '') === String(params.get('body') || '') &&
             isTrue(note.Pinned) === isTrue(params.get('pinned')) &&
             isTrue(note.Locked) === isTrue(params.get('locked'));
           if (matches) return { ok: true, id, updatedAt: note['Updated At'] || '', locked: isTrue(note.Locked) };
-        } else if (action === 'pin' || action === 'lock' || action === 'delete') {
+        } else if (action === 'pin' || action === 'delete') {
           const data = await getJson({ key, action: 'list' });
           const note = (data.notes || []).find(item => String(item.ID) === String(id));
           if (action === 'delete' && !note) return { ok: true, id, archived: true };
           if (action === 'pin' && note && isTrue(note.Pinned) === isTrue(params.get('pinned'))) {
             return { ok: true, id, pinned: isTrue(note.Pinned) };
           }
-          if (action === 'lock' && note && isTrue(note.Locked) === isTrue(params.get('locked'))) {
-            return { ok: true, id, locked: isTrue(note.Locked) };
-          }
-        } else if (action === 'setpin') {
-          const data = await getJson({ key, action: 'ping' });
-          if (data.pinConfigured) return { ok: true, pinConfigured: true };
         }
       } catch (_) {
         // A verification read can race the write; retry a few times.
@@ -104,7 +98,7 @@
       }
     }
 
-    // Pin/lock/delete/setpin do not create a new row, so one fallback resend is safe.
+    // Pin/delete do not create a new row, so one fallback resend is safe.
     try {
       const verified = await verifyWrite(params, 3);
       return jsonResponse(verified);
@@ -133,7 +127,7 @@
     if (url !== API_URL || method !== 'POST') return nativeFetch(input, init);
 
     const params = bodyParams(init);
-    if(!/^notes(?:upsert|pin|lock|delete|setpin)$/.test(String(params.get('action')||'')))return nativeFetch(input,init);
+    if(!/^notes(?:upsert|pin|delete)$/.test(String(params.get('action')||'')))return nativeFetch(input,init);
     const key = queueKey(params);
     const previous = writeQueues.get(key) || Promise.resolve();
     const task = previous.catch(() => {}).then(() => performPost(input, init, params));

@@ -15,9 +15,9 @@
   function empty(){return {account:account(),items:[],pending:{},savedAt:0}}
   function read(){try{const v=JSON.parse(localStorage.getItem(CACHE_KEY)||'null');if(v&&v.account===account()&&Array.isArray(v.items)&&v.pending&&typeof v.pending==='object')return v}catch(_){}return empty()}
   let state=read(),revision=0,loading=false,lastLoadedAt=0,renderedSignature='',flushFlight=null,editId='',visitedOpen=false;
-  function persist(next){localStorage.setItem(CACHE_KEY,JSON.stringify(next));state=next}
+  function persist(next){localStorage.setItem(CACHE_KEY,JSON.stringify(next));state=next;window.lexiTravelSyncStatus?.update()}
   function ensureAccount(){if(state.account!==account()){state=read();revision++;lastLoadedAt=0;renderedSignature='';editId='';if(editor)editor.hidden=true}}
-  function status(message){visitStatus.textContent=message}
+  function status(message){visitStatus.textContent=message;window.lexiTravelSyncStatus?.update()}
   function syncStatus(){const n=Object.keys(state.pending).length;status(n?(navigator.onLine===false?'Offline · '+n+' pending':'Saved on device · '+n+' pending'):(navigator.onLine===false?'Offline · saved list':'Synced'))}
   function showMessage(s){visitBody.innerHTML='';const el=document.createElement('div');el.className='shopping-message';el.textContent=s;visitBody.append(el)}
   function id(){return 'visit-'+(window.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,12))}
@@ -36,7 +36,7 @@
     if(!deleted)items.push(record);
     persist({...state,items,pending:p});revision++;render();syncStatus();void flush();
   }
-  function safeChange(item,deleted=false){try{change(item,deleted);return true}catch(e){status('Could not save on device: '+e.message);renderedSignature='';render();return false}}
+  function safeChange(item,deleted=false){try{change(item,deleted);return true}catch(e){status('Save failed');window.lexiTravelSyncStatus?.localFailure();renderedSignature='';render();return false}}
   async function flush(){
     if(flushFlight||navigator.onLine===false||!key()||!Object.keys(state.pending).length)return flushFlight;
     const owner=state.account;
@@ -53,7 +53,7 @@
           const p={...state.pending,[entry.item.id]:{...state.pending[entry.item.id],create:false}};persist({...state,pending:p});
         }
         revision++;syncStatus();
-      }catch(e){status('Saved on device · sync pending: '+e.message);break}
+      }catch(e){status('Sync pending');break}
     }})().finally(()=>{flushFlight=null});
     return flushFlight;
   }
@@ -64,10 +64,10 @@
   function openEditor(item=null,chooseDate=false){
     if(!editor||!form)return;
     editId=item?.id||'';fields.forEach(k=>{input(k).value=item?.[k]||''});
-    editor.hidden=false;const title=document.getElementById('visitEditorTitle');if(title)title.textContent=item?'Edit place':'Add place';
+    editor.hidden=false;
     const remove=document.getElementById('visitEditorDelete');if(remove)remove.hidden=!item;
     document.getElementById('visitEditorError').textContent='';
-    if(chooseDate){input('plannedDate').focus();input('plannedDate').showPicker?.()}else input('place').focus();
+    if(chooseDate){input('plannedDate').focus();try{input('plannedDate').showPicker?.()}catch(_){/* Native date input remains usable. */}}else input('place').focus();
     editor.scrollIntoView?.({block:'nearest'});
   }
   function closeEditor(){if(editor)editor.hidden=true;editId=''}
@@ -86,7 +86,7 @@
     document.getElementById('visitDateNone')?.addEventListener('click',()=>setDate(''));
   }
   add?.addEventListener('click',()=>{ensureAccount();openEditor()});
-  refresh?.addEventListener('click',()=>{lastLoadedAt=0;void loadVisit()});
+  refresh?.addEventListener('click',()=>{lastLoadedAt=0;void flush();void loadVisit()});
   function renderRow(item,today){
     const row=el('div','shopping-item visit-record');row.dataset.id=item.id;
     row.classList.toggle('shopping-bought',item.visited);row.classList.toggle('visit-planned-today',!item.visited&&item.plannedDate===today);
@@ -142,7 +142,7 @@
         persist({...state,items:[...merged.values()],savedAt:Date.now()});lastLoadedAt=Date.now();
       }
       if(active||visitView.classList.contains('active')){render();syncStatus()}
-    }catch(e){if(visitView.classList.contains('active')){if(state.savedAt||state.items.length||Object.keys(state.pending).length){render();status('Showing saved list · refresh failed')}else{showMessage('Visit list unavailable. Tap refresh to retry.');status(e.message)}}}
+    }catch(e){if(visitView.classList.contains('active')){if(state.savedAt||state.items.length||Object.keys(state.pending).length){render();status('Showing saved list · refresh failed')}else{showMessage('Visit list unavailable. Tap refresh to retry.');status('Sync unavailable')}}}
     finally{loading=false;void flush()}
   }
   function resume(){ensureAccount();render();void flush();void loadVisit()}

@@ -1,7 +1,7 @@
 import fs from 'node:fs';import assert from 'node:assert/strict';import http from 'node:http';import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url),{webkit,chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const root=new URL('../',import.meta.url).pathname;
-const html=fs.readFileSync(root+'index.html','utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,m=>/src="(?:notebook\/|notebook-host\.js)/.test(m)?m:'');
+const html=fs.readFileSync(root+'index.html','utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g,m=>/src="(?:notebook\/|notebook-host\.js|travel-sync-status\.js|visit-list\.js)/.test(m)?m:'');
 const server=http.createServer((req,res)=>{const p=new URL(req.url,'http://localhost').pathname;if(p==='/'){res.setHeader('Content-Type','text/html');return res.end(html)}const file=root+p.slice(1);if(!file.startsWith(root)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.statusCode=404;return res.end()}res.setHeader('Content-Type',p.endsWith('.css')?'text/css':p.endsWith('.js')?'application/javascript':'application/octet-stream');res.end(fs.readFileSync(file));});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const url='http://127.0.0.1:'+server.address().port+'/';
 let browser;
@@ -10,7 +10,7 @@ for(const [name,engine]of [['WebKit',webkit],['Chromium',chromium]]){
  browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});const page=await context.newPage();
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  const now=new Date().toISOString();const note={ID:'fixture-note',Title:'Fixture',Body:Array.from({length:90},(_,i)=>i%3===0?'[ ] Item '+i:i%3===1?'Ordinary line '+i:'https://example.com').join('\n'),Pinned:false,Locked:false,Archived:false,'Updated At':now,'Created At':now};
- await page.addInitScript(({note})=>{localStorage.setItem('lexiTravelApiKey','fixture');window.fetch=async(input,init={})=>{const u=new URL(String(input),location.href);const action=u.searchParams.get('action');return new Response(JSON.stringify(action==='data'?{ok:true,notes:[{ID:'thyroid-labs',Category:'read-only',Body:JSON.stringify({blocks:[{type:'schedule',columns:['A','B','C','D','E'],rows:[['1','2','3','4','5']]}]})}]}:{ok:true,notes:[note],deletedIds:[],pinConfigured:false}),{status:200,headers:{'Content-Type':'application/json'}})}} ,{note});
+ await page.addInitScript(({note})=>{localStorage.setItem('lexiTravelApiKey','fixture');window.KEY_STORAGE='lexiTravelApiKey';window.API_URL='https://fixture.test/api';window.fetch=async(input,init={})=>{const u=new URL(String(input),location.href);const action=u.searchParams.get('action');return new Response(JSON.stringify(action==='data'?{ok:true,notes:[{ID:'thyroid-labs',Category:'read-only',Body:JSON.stringify({blocks:[{type:'schedule',columns:['A','B','C','D','E'],rows:[['1','2','3','4','5']]}]})}]}:{ok:true,notes:[note],deletedIds:[],pinConfigured:false}),{status:200,headers:{'Content-Type':'application/json'}})}} ,{note});
  await page.goto(url);await page.evaluate(()=>{document.querySelector('#calendarView').classList.remove('active');document.querySelector('#notesView').classList.add('active')});await page.locator('#notesList .note-main').first().waitFor();
  const nav=()=>page.locator('.tabbar').boundingBox();
  const open=async()=>{await page.locator('#notesList .note-main').first().click();await page.locator('#readBody').waitFor({state:'visible'});};
@@ -37,6 +37,14 @@ for(const [name,engine]of [['WebKit',webkit],['Chromium',chromium]]){
  console.log('PASS '+name+' long/short Notes editor, 14px matching content, single bounded scroll area, no extra footer, fixed nav and save');
 
  await page.locator('#backBtn').click();await page.locator('#listView').waitFor({state:'visible',timeout:2000});await page.locator('#notesList .note-main').filter({hasText:'Thyroid Labs'}).click();await page.locator('#linkedNoteBody table').waitFor();assert.equal(await page.locator('#linkedNoteBody').evaluate(e=>getComputedStyle(e).fontSize),'13px');assert.equal(await page.locator('#linkedNoteBody td').first().evaluate(e=>getComputedStyle(e).fontSize),'12px');
+ // Verify Visit's actual native date control remains within the form after selection.
+ await page.locator('#linkedBackBtn').click();
+ await page.evaluate(()=>{document.querySelector('#notesView').classList.remove('active');document.querySelector('#visitView').classList.add('active');window.lexiTravelSyncStatus.contact(true)});
+ await page.locator('#visitAddBtn').click();
+ await page.locator('#visitForm [name=plannedDate]').fill('2026-12-13');
+ const visitLayout=await page.evaluate(()=>{const q=s=>document.querySelector(s),rect=s=>q(s).getBoundingClientRect(),form=rect('#visitForm'),date=rect('#visitForm [name=plannedDate]'),head=rect('.visit-head'),add=rect('#visitAddBtn'),refresh=rect('#visitRefreshBtn');return {font:getComputedStyle(q('#visitForm [name=place]')).fontSize,contained:date.left>=form.left-1&&date.right<=form.right+1,right:add.left>=refresh.right-1&&Math.abs(add.right-head.right)<6,heading:!!q('#visitEditorTitle'),star:q('#visitForm label').textContent.includes('*'),sync:q('#travelSyncStatus').getBoundingClientRect().width>0&&q('#travelSyncStatus').closest('.topbar')!==null,duplicate:getComputedStyle(q('#visitStatus')).display!=='none'}});
+ assert.equal(visitLayout.font,'13px');assert(visitLayout.contained,JSON.stringify(visitLayout));assert(visitLayout.right);assert(!visitLayout.heading&&!visitLayout.star);assert(visitLayout.sync&&!visitLayout.duplicate);
+ console.log('PASS '+name+' Visit form: smaller fields, contained selected date, right-aligned Add, one header sync indicator');
  assert.deepEqual(errors,[]);console.log('PASS '+name+' mobile viewport: fixed navigation, independent scrolling, compact ordinary notes, unchanged linked lab sizes, '+(name==='Chromium'?'native touch':'browser-dispatched touch')+' swipes');
  await browser.close();browser=null;
 }

@@ -12,14 +12,17 @@ function once(s,a,b){if(s.split(a).length!==2)throw Error('Exact patch anchor mi
 function patch(files){
   if(!same(hashes(files),recipe.baseline))throw Error('Live baseline hash mismatch');
   const c={...files};
-  c.NotesSync=once(c.NotesSync.replace(/\r\n/g,'\n'),"    if (action === 'visitcapabilities') {","    if (action === 'visitrecordlist') {\n      return json_(visitRecordList_());\n    }\n    if (action === 'visitrecordupsert') {\n      return json_(visitRecordUpsert_(e.parameter || {}));\n    }\n    if (action === 'visitrecorddelete') {\n      return json_(visitRecordDelete_(e.parameter || {}));\n    }\n\n    if (action === 'visitcapabilities') {");
   let v=c.VisitList.replace(/\r\n/g,'\n');
-  v=once(v,"      visited: noteBool_(row[columns.visited - 1])","      visited: noteBool_(row[columns.visited - 1]),\n      _deleted: width >= 9 && noteBool_(row[8])");
-  v=once(v,"    .filter(item => item.place);","    .filter(item => item.place && !item._deleted)\n    .map(({_deleted,...item})=>item);");
-  v=once(v,"    if (String(places[i][0] || '').trim() !== wanted) continue;","    if (String(places[i][0] || '').trim() !== wanted) continue;\n    if (sheet.getLastColumn() >= 9 && noteBool_(sheet.getRange(i+2,9).getValue())) continue;");
-  c.VisitList=v.trimEnd()+'\n\n'+moduleSource;
+  const marker='// Visit records v2. Existing VISIT_LIST is the only durable source.';
+  const at=v.indexOf(marker);
+  if(at<0||v.indexOf(marker,at+1)>=0)throw Error('Visit module boundary mismatch');
+  // Full installed file hash above authenticates the exact previous module.
+  let legacy=v.slice(0,at).trimEnd();
+  legacy=once(legacy,"_deleted: width >= 9 && noteBool_(row[8])","_deleted: noteBool_(row[visitRecordSchema_(sheet).deleted])");
+  legacy=once(legacy,"if (sheet.getLastColumn() >= 9 && noteBool_(sheet.getRange(i+2,9).getValue())) continue;","if (noteBool_(sheet.getRange(i+2,visitRecordSchema_(sheet).deleted+1).getValue())) continue;");
+  c.VisitList=legacy+'\n\n'+moduleSource;
   wanted=hashes(c);
-  for(const k of Object.keys(recipe.baseline))if(!['NotesSync','VisitList'].includes(k))assert.equal(wanted[k],recipe.baseline[k]);
+  for(const k of Object.keys(recipe.baseline))if(k!=='VisitList')assert.equal(wanted[k],recipe.baseline[k]);
   return c;
 }
 function deployment(out,id){const lines=out.split(/\r?\n/).map(x=>x.trim()).filter(x=>x.startsWith('- '+id+' @')||x.startsWith(id+' @'));if(lines.length!==1)throw Error('Existing deployment not uniquely identified');const m=lines[0].match(/@(\d+)(?:\s|$)/);if(!m||Number(m[1])<1)throw Error('No numeric deployment version');return {version:Number(m[1]),line:lines[0]};}
@@ -80,7 +83,7 @@ function main(){
     checkMain();const stage=project('stage');
     for(const [k,v]of Object.entries(candidate))fs.writeFileSync(path.join(stage,cur.paths[k]||k+'.js'),v);
     const refresh=project('prepush');clasp(refresh,'pull');if(!same(hashes(read(refresh).files),currentHashes)||readMeta().version!==before.version)throw Error('Live source changed before push');
-    checkMain();console.log('Verified exact baseline; changing only NotesSync and VisitList; all other files preserved.');
+    checkMain();console.log('Verified exact baseline; changing only VisitList; all other files preserved.');
     clasp(stage,'push','--force');
     const verify=project('verify');clasp(verify,'pull');if(!same(hashes(read(verify).files),wanted))throw Error('Push readback mismatch; deployment unchanged');
     checkMain();if(readMeta().version!==before.version)throw Error('Deployment changed; refusing update');

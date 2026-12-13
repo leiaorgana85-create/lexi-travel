@@ -1,10 +1,7 @@
 /* The native Notes view owns its styling; the outer Travel shell stays intact. */
 .tabbar{grid-template-columns:repeat(4,minmax(0,1fr))}
-html:has(body.lexi-notebook-active),body.lexi-notebook-active{height:100%;overflow:hidden;overscroll-behavior:none}
-body.lexi-notebook-active .app-shell{height:100dvh;min-height:0;overflow:hidden}
-body.lexi-notebook-active .app-shell>.topbar{flex:none}
 body.lexi-notebook-active #offlineStatus{display:none}
-.app-shell>.topbar{align-items:center;justify-content:space-between;gap:4px;flex:none}
+.app-shell>.topbar{align-items:center;justify-content:space-between;gap:4px}
 .app-shell>.topbar .app-title{white-space:nowrap;min-width:0}
 .app-shell>.topbar .topbar-actions,.notebook-header-actions{display:flex;align-items:center;gap:0;flex:none;min-width:0}
 .app-shell>.topbar .icon-btn{box-sizing:border-box;width:27px;height:26px;min-width:27px;min-height:26px;padding:0;display:grid;place-items:center;line-height:1}
@@ -13,7 +10,8 @@ body.lexi-notebook-active #offlineStatus{display:none}
 #syncStatus,#visitStatus,#offlineStatus{display:none!important}
 #calendarSyncStatus:not(.validation-error){display:none!important}
 
-body.lexi-notebook-active .content{display:flex;flex:1 1 0;min-height:0;overflow:hidden;padding:0 0 calc(56px + max(2px, calc(env(safe-area-inset-bottom) - 8px)))!important}
+/* Notes retains its existing list/read viewport and bounded editor scroller. */
+body.lexi-notebook-active .content{display:flex;overflow:hidden;padding:0 0 calc(56px + max(2px, calc(env(safe-area-inset-bottom) - 8px)))!important}
 body.lexi-notebook-active #notesView.active{display:block;flex:1 1 0;min-width:0;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;touch-action:pan-y pinch-zoom}
 /* Use the same fixed positioning as every other Travel tab. */
 body.lexi-notebook-active .tabbar{z-index:30}

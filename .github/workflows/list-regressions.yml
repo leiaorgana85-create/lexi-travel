@@ -76,3 +76,15 @@ jobs:
           name: travel-phase22-evidence
           path: ${{ runner.temp }}/travel-phase22-evidence
           if-no-files-found: error
+      - name: Verify v1.23 shared shell and exact Notes and Visit parity
+        env:
+          PLAYWRIGHT_MODULE: ${{ runner.temp }}/list-test-deps/node_modules/playwright
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/travel-v122" e108e7761a2caf0b5db5a0777889627996fdfa23
+          node tests/phase23-browser.mjs "$RUNNER_TEMP/travel-v122" "$RUNNER_TEMP/travel-phase23-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: travel-phase23-evidence
+          path: ${{ runner.temp }}/travel-phase23-evidence
+          if-no-files-found: warn

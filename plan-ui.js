@@ -99,6 +99,7 @@
 
   function writeObject(key, value) {
     localStorage.setItem(key, JSON.stringify(value));
+    if(key===STORAGE_KEY||key===DELETE_STORAGE_KEY)window.lexiTravelSyncStatus?.update();
   }
 
   function readAll() {

@@ -44,6 +44,7 @@
 
   function writeDrafts(drafts) {
     writeJson(DRAFT_STORAGE, drafts);
+    window.lexiTravelSyncStatus?.update();
   }
 
   function readCache() {
@@ -346,6 +347,7 @@
     const payload = eventPayloadFromForm(form, id);
 
     if (!payload.Date || !payload.Title) {
+      syncStatus.classList.add('validation-error');
       syncStatus.textContent = 'Date and title are required';
       return;
     }
@@ -456,6 +458,7 @@
 
   async function syncEventUpsert(id) {
     if (deletedIds.has(id) || readDrafts()[id]?._localDeleted) return;
+    syncStatus.classList.remove('validation-error');
     syncStatus.textContent = 'Saving…';
 
     if (!await ensureWriteCapability()) {
@@ -498,6 +501,7 @@
   }
 
   async function syncEventDelete(id) {
+    syncStatus.classList.remove('validation-error');
     syncStatus.textContent = 'Deleting…';
 
     if (!await ensureWriteCapability()) {

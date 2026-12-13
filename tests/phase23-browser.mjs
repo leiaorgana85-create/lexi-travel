@@ -47,8 +47,11 @@ try{for(const [engineName,engine] of [['chromium',chromium],['webkit',webkit]]){
    const range=id==='notesView'?a.notesRange:a.contentRange;assert(range>200,id+' long content must scroll '+JSON.stringify(a));anchored(a,a,id+' initial');
    await page.evaluate(()=>window.scrollTo(0,1000));await settle();anchored(a,await measure(),id+' document scroll attempt');
    await scroller.evaluate(e=>e.scrollTop=e.scrollHeight);await settle();let b=await measure();anchored(a,b,id+' bottom');assert(Math.abs((id==='notesView'?b.notesY:b.contentY)-range)<=2,id+' bottom reached');
-   // Browser-native wheel overscroll in both engines; real touchscreen drag via CDP in Chromium.
-   await page.mouse.move(190,650);await page.mouse.wheel(0,1800);await settle();
+   // Native wheel and touchscreen drag via CDP in Chromium. Mobile WebKit's
+   // automation port has no native wheel or drag API; force a boundary scroll
+   // and exercise the application's vertical-touch handlers there instead.
+   if(engineName==='chromium'){await page.mouse.move(190,650);await page.mouse.wheel(0,1800)}else{await scroller.evaluate(e=>e.scrollBy(0,1800));await page.evaluate(()=>window.scrollBy(0,1800))}
+   await settle();
    if(engineName==='chromium'){const cdp=await context.newCDPSession(page);const send=(type,y)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:190,y,id:1}]});await send('touchStart',650);for(let y=620;y>=380;y-=40){await send('touchMove',y);await page.waitForTimeout(18)}await send('touchEnd',380);await cdp.detach()}
    else {await scroller.evaluate(el=>{const target=document.elementFromPoint(190,650)||el;for(const [type,y] of [['touchstart',650],['touchmove',550],['touchmove',450],['touchend',380]]){const t={identifier:1,target,clientX:190,clientY:y};const ev=new Event(type,{bubbles:true,cancelable:true});Object.defineProperties(ev,{touches:{value:type==='touchend'?[]:[t]},changedTouches:{value:[t]}});target.dispatchEvent(ev);if(type==='touchmove'&&ev.defaultPrevented)throw Error('Vertical drag intercepted')}})}
    await page.waitForTimeout(120);b=await measure();anchored(a,b,id+' past bottom');assert(Math.abs((id==='notesView'?b.notesY:b.contentY)-range)<=2,id+' scroll boundary retained');await shot(id+'-bottom');

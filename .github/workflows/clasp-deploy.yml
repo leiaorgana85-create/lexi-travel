@@ -8,6 +8,8 @@ on:
       - '**/*.gs'
       - '.github/workflows/clasp-deploy.yml'
       - 'tests/*backend.cjs'
+      - '**/*probe*'
+      - '**/*benchmark*'
   workflow_dispatch:
     inputs:
       operation:
@@ -33,6 +35,17 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
+      - name: Reject unsupported Apps Script logical assignment syntax
+        shell: bash
+        run: |
+          set +e
+          git grep -n -E '\?\?=|\|\|=|&&=' -- '*.gs' '*probe*' '*benchmark*'
+          result=$?
+          set -e
+          if [ "$result" -ne 1 ]; then
+            echo "Apps Script compatibility check failed (unsupported logical assignment or scan error)."
+            exit 1
+          fi
       - run: node scripts/deploy-apps-script.cjs --self-test
       - run: node tests/phase29-backend.cjs
       - run: node scripts/deploy-apps-script.cjs

@@ -19,7 +19,7 @@ function phase29LatencyBenchmark_(version){
   function timed(label,fn){
     SpreadsheetApp.flush();const t=Date.now();const result=fn();SpreadsheetApp.flush();const ms=Date.now()-t;
     if(result&&result.ok===false)throw Error('Benchmark write failed: '+label);
-    (metrics[label]??=[]).push(ms);console.log(JSON.stringify({version,route:label,sample:metrics[label].length,ms}));return result;
+    (metrics[label]=metrics[label]||[]).push(ms);console.log(JSON.stringify({version,route:label,sample:metrics[label].length,ms}));return result;
   }
   function post(action,p){const out=doPost({parameter:{...p,action,key}});const result=JSON.parse(out.getContent());if(!result.ok)throw Error('Benchmark route rejected: '+action);return result;}
   function findAppointment(title){const last=events.getLastRow();if(last<2)return '';const rows=events.getRange(2,1,last-1,3).getDisplayValues();const found=rows.filter(r=>r[2]===title);if(found.length!==1)throw Error('Appointment result not unique');return found[0][0];}

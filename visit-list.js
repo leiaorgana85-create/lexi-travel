@@ -14,9 +14,9 @@
   const normalize=i=>({id:String(i.id||''),place:String(i.place||''),purpose:String(i.purpose||''),source:String(i.source||''),visited:bool(i.visited),plannedDate:validDate(i.plannedDate)?i.plannedDate:''});
   function empty(){return {account:account(),items:[],pending:{},savedAt:0}}
   function read(){try{const v=JSON.parse(localStorage.getItem(CACHE_KEY)||'null');if(v&&v.account===account()&&Array.isArray(v.items)&&v.pending&&typeof v.pending==='object')return {...v,items:v.items.map(normalize),pending:Object.fromEntries(Object.entries(v.pending).map(([id,p])=>[id,{...p,item:normalize(p.item)}]))}}catch(_){}return empty()}
-  let state=read(),revision=0,loading=false,lastLoadedAt=0,renderedSignature='',flushFlight=null,editId='',visitedOpen=false,expandedId='';
+  let state=read(),revision=0,loading=false,lastLoadedAt=0,renderedSignature='',flushFlight=null,editId='',visitedOpen=false;
   function persist(next){localStorage.setItem(CACHE_KEY,JSON.stringify(next));state=next;window.lexiTravelSyncStatus?.localSaved()}
-  function ensureAccount(){if(state.account!==account()){state=read();revision++;lastLoadedAt=0;renderedSignature='';editId='';expandedId='';if(editor)editor.hidden=true}}
+  function ensureAccount(){if(state.account!==account()){state=read();revision++;lastLoadedAt=0;renderedSignature='';editId='';if(editor)editor.hidden=true;if(add)add.hidden=false}}
   function status(message){visitStatus.textContent=message;window.lexiTravelSyncStatus?.update()}
   function syncStatus(){const n=Object.keys(state.pending).length;status(n?(navigator.onLine===false?'Offline · '+n+' pending':'Saved on device · '+n+' pending'):(navigator.onLine===false?'Offline · saved list':'Synced'))}
   function showMessage(s){visitBody.innerHTML='';const el=document.createElement('div');el.className='shopping-message';el.textContent=s;visitBody.append(el)}
@@ -60,17 +60,16 @@
   function group(item,today){return item.visited?'Visited':item.plannedDate===today?'Today':item.plannedDate>today?'Upcoming':'Unscheduled'}
   function el(tag,cls,text){const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n}
   function action(label,fn,cls='visit-action'){const b=el('button',cls,label);b.type='button';b.addEventListener('click',fn);return b}
-  function setDate(s){if(input('plannedDate'))input('plannedDate').value=s}
   function openEditor(item=null,chooseDate=false){
     if(!editor||!form)return;
     editId=item?.id||'';fields.forEach(k=>{input(k).value=item?.[k]||''});
-    editor.hidden=false;
+    editor.hidden=false;if(add)add.hidden=true;
     const remove=document.getElementById('visitEditorDelete');if(remove)remove.hidden=!item;
     document.getElementById('visitEditorError').textContent='';
     if(chooseDate){input('plannedDate').focus();try{input('plannedDate').showPicker?.()}catch(_){/* Native date input remains usable. */}}
     editor.scrollIntoView?.({block:'nearest'});
   }
-  function closeEditor(){if(editor)editor.hidden=true;editId=''}
+  function closeEditor(){if(editor)editor.hidden=true;if(add)add.hidden=false;editId=''}
   function saveForm(event){
     event.preventDefault();ensureAccount();const old=state.items.find(i=>i.id===editId),error=document.getElementById('visitEditorError');
     if(editId&&!old){error.textContent='This place no longer exists';return}
@@ -81,9 +80,7 @@
   }
   function removeItem(item){if(item&&window.confirm('Delete '+item.place+'?')&&safeChange(item,true))closeEditor()}
   if(form){form.addEventListener('submit',saveForm);document.getElementById('visitEditorCancel')?.addEventListener('click',closeEditor);document.getElementById('visitEditorDelete')?.addEventListener('click',()=>removeItem(state.items.find(i=>i.id===editId)));
-    document.getElementById('visitDateToday')?.addEventListener('click',()=>setDate(dateKey()));
-    document.getElementById('visitDateTomorrow')?.addEventListener('click',()=>setDate(dateKey(1)));
-    document.getElementById('visitDateNone')?.addEventListener('click',()=>setDate(''));
+
   }
   add?.addEventListener('click',()=>{ensureAccount();openEditor()});
   window.lexiVisitRefresh=()=>{lastLoadedAt=0;void flush();return loadVisit()};
@@ -94,22 +91,11 @@
     const cb=el('input','shopping-buy-check');cb.type='checkbox';cb.checked=item.visited;cb.setAttribute('aria-label','Mark '+item.place+' visited');
     cb.addEventListener('change',()=>{const old=state.items.find(i=>i.id===item.id);if(old)safeChange({...old,visited:cb.checked})});
     const content=el('div','shopping-item-content');
-    const name=action(item.place,()=>toggle(), 'shopping-item-name visit-place-name');
-    name.setAttribute('aria-expanded',String(expandedId===item.id));
-    const details=el('div','visit-record-details');details.hidden=expandedId!==item.id;
+    const name=el('span','shopping-item-name visit-place-name',item.place);
+    const details=el('div','visit-record-details');
     if(item.purpose)details.append(el('span','shopping-item-meta visit-purpose',item.purpose));
     if(item.source){if(/^https?:\/\//i.test(item.source)){const link=el('a','shopping-item-meta visit-source',item.source);link.href=item.source;link.target='_blank';link.rel='noopener noreferrer';details.append(link)}else details.append(el('span','shopping-item-meta',item.source))}
-    if(!item.purpose&&!item.source)details.append(el('span','shopping-item-meta','No details'));
-    function toggle(){
-      expandedId=expandedId===item.id?'':item.id;
-      // Update expansion without replacing controls or closing the Visited group.
-      for(const record of visitBody.querySelectorAll('.visit-record')){
-        const open=record.dataset.id===expandedId;
-        record.querySelector('.visit-record-details').hidden=!open;
-        record.querySelector('.visit-place-name').setAttribute('aria-expanded',String(open));
-      }
-    }
-    content.append(name,details);
+    content.append(name);if(details.childElementCount)content.append(details);
     const controls=el('div','visit-row-controls'),select=el('select','visit-plan-select');select.setAttribute('aria-label','Plan visit to '+item.place);
     const choices=[['','Unscheduled'],['today','Today'],['tomorrow','Tomorrow'],['custom','Choose date']];
     const choice=item.plannedDate===today?'today':item.plannedDate===dateKey(1)?'tomorrow':item.plannedDate>today?'dated':'';
@@ -117,7 +103,7 @@
     choices.forEach(([value,label])=>{const opt=el('option','',label);opt.value=value;select.append(opt)});select.value=choice;
     select.addEventListener('change',()=>{const old=state.items.find(i=>i.id===item.id);if(!old)return;const value=select.value;if(value==='custom'){select.value=choice;window.lexiRefreshCompactSelect?.(select);openEditor(old,true);return}if(value==='dated')return;safeChange({...old,plannedDate:value==='today'?dateKey():value==='tomorrow'?dateKey(1):''})});
     controls.append(select,action('Edit',()=>openEditor(state.items.find(i=>i.id===item.id))));
-    row.append(cb,content,controls);row.addEventListener('click',e=>{if(!e.target.closest('button,input,select,a,label,.visit-row-controls'))toggle()});return row;
+    row.append(cb,content,controls);return row;
   }
   function render(){
     if(!visitView.classList.contains('active'))return;

@@ -7,9 +7,9 @@ body.lexi-notebook-active #offlineStatus{display:none}
 .app-shell>.topbar{align-items:center;justify-content:space-between;gap:4px;flex:none}
 .app-shell>.topbar .app-title{white-space:nowrap;min-width:0}
 .app-shell>.topbar .topbar-actions,.notebook-header-actions{display:flex;align-items:center;gap:0;flex:none;min-width:0}
-.app-shell>.topbar .icon-btn{box-sizing:border-box;width:32px;height:30px;min-width:32px;min-height:30px;padding:0;display:grid;place-items:center;line-height:1}
-.app-shell>.topbar .icon-btn svg{width:17px;height:17px;display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-.travel-sync-status{font-size:10px;color:var(--muted);line-height:1.2;white-space:nowrap;max-width:100px;overflow:hidden;text-overflow:ellipsis;margin-right:4px}
+.app-shell>.topbar .icon-btn{box-sizing:border-box;width:27px;height:26px;min-width:27px;min-height:26px;padding:0;display:grid;place-items:center;line-height:1}
+.app-shell>.topbar .icon-btn svg{width:14px;height:14px;display:block;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.travel-sync-status{font-size:9px;color:var(--muted);line-height:1.2;white-space:nowrap;max-width:100px;overflow:hidden;text-overflow:ellipsis;margin-right:4px}
 #syncStatus,#visitStatus,#offlineStatus{display:none!important}
 #calendarSyncStatus:not(.validation-error){display:none!important}
 

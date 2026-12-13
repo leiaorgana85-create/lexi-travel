@@ -45,6 +45,12 @@ assert(!win.document.querySelector('.day-plan-todo'),'Plan tasks must not appear
 assert(!win.document.querySelector('.pane-plan-todo'),'Plan tasks must not appear in Calendar day details');
 assert(!win.document.querySelector('.day-cell[aria-label="'+nm+'-10"]').textContent.includes('Next month task'),'Dated Plan item must be Plan-only');
 click('.tab[data-view="visitView"]');await wait(100);assert(win.document.querySelector('#visitListBody').textContent.includes('Place'));
+const globalSync=win.document.querySelector('#travelSyncStatus');assert(globalSync?.closest('.topbar'));assert.equal(win.document.querySelector('#visitStatus').hidden,true);assert.equal(win.document.querySelector('#syncStatus').hidden,true);
+win.lexiTravelSyncStatus.contact(true);assert.equal(globalSync.textContent,'Synced');
+for(const [fixtureQueue,value] of [['lexiNotesPendingUpsertsV1',{fixture:{}}],['lexiNotesPendingDeletesV1',{fixture:{}}],['lexiTravelEventDraftsV1',{fixture:{savedAt:2,_syncedAt:1}}],['lexiTravelMonthlyPlanV1',{'2026-12':[{_dirty:true}]}],['lexiTravelMonthlyPlanDeletedV1',{fixture:'2026-12'}],['lexiTravelDeleteRetryV1',{fixture:{}}]]){const priorQueue=win.localStorage.getItem(fixtureQueue);win.localStorage.setItem(fixtureQueue,JSON.stringify(value));win.lexiTravelSyncStatus.update();assert.equal(globalSync.textContent,'Sync pending',fixtureQueue);if(priorQueue===null)win.localStorage.removeItem(fixtureQueue);else win.localStorage.setItem(fixtureQueue,priorQueue)}
+win.lexiTravelSyncStatus.update();assert.equal(globalSync.textContent,'Synced');
+for(const tab of ['calendarView','countryView','notesView','visitView']){click('.tab[data-view="'+tab+'"]');assert.equal(win.document.querySelector('#travelSyncStatus'),globalSync);}
+
 if (win.lexiRefreshCompactSelect && htmlRoot === root) {
  const visitButton=win.document.querySelector('#visitListBody .lexi-select-button');assert(visitButton);visitButton.click();
  [...win.document.querySelectorAll('.lexi-select-option')].find(e=>e.textContent==='Tomorrow').click();

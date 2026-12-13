@@ -23,13 +23,14 @@
         // Keep every API deadline active through the complete response body,
         // including Calendar/Notes reads, capabilities, and writes.
         const text=await result.text();
+        try{window.lexiTravelSyncStatus?.contact(result.ok&&JSON.parse(text).ok===true)}catch(_){window.lexiTravelSyncStatus?.contact(false)}
         return new Response([204,205,304].includes(result.status)?null:text,{status:result.status,statusText:result.statusText,headers:{'Content-Type':result.headers?.get?.('Content-Type')||'application/json'}});
       })(),
       new Promise((_,reject)=>{timer=setTimeout(()=>{reject(new Error('Connection timed out; saved changes will retry'));abort()},timeout)})
-    ])}finally{clearTimeout(timer);init.signal?.removeEventListener?.('abort',abort)}
+    ])}catch(error){window.lexiTravelSyncStatus?.contact(false);throw error}finally{clearTimeout(timer);init.signal?.removeEventListener?.('abort',abort)}
   }
   function read(key){try{return JSON.parse(localStorage.getItem(key)||'{}')||{}}catch(_){return {}}}
-  function write(key,value){localStorage.setItem(key,JSON.stringify(value))}
+  function write(key,value){localStorage.setItem(key,JSON.stringify(value));if(key===QUEUE)window.lexiTravelSyncStatus?.update()}
   // One-time cutover: these two lists were intentionally cleared by the owner.
   // Preserve Calendar, Plan, credentials and all note drafts.
   try{
@@ -202,6 +203,7 @@
       navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' })
         .then(registration => registration.update().catch(() => {}))
         .catch(() => {
+          window.lexiTravelSyncStatus?.setupFailed();
           badge.textContent = 'Offline setup needs another online visit';
           badge.hidden = false;
         });

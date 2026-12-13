@@ -77,7 +77,7 @@
   }
 
   function writeQueue(queue) {
-    try { localStorage.setItem(RETRY_STORAGE_KEY, JSON.stringify(queue)); } catch (_) {}
+    try { localStorage.setItem(RETRY_STORAGE_KEY, JSON.stringify(queue)); window.lexiTravelSyncStatus?.update(); } catch (_) {}
   }
 
   function queueKey(action, id) {

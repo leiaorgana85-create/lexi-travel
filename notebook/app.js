@@ -69,7 +69,7 @@
     return merged.filter(n=>!locallyDeleted(n.ID));
   }
   let pendingFlight=null, syncing=false, lastSyncError='';
-  function setSyncStatus(full,short=full){syncStatus.textContent=short;syncStatus.title=full;syncStatus.setAttribute('aria-label',full)}
+  function setSyncStatus(full,short=full){syncStatus.textContent=short;window.lexiTravelSyncStatus?.update()}
   function updateSyncStatus(){
     const count=Object.keys(readPending()).length+Object.keys(readPendingDeletes()).length;
     const full=navigator.onLine===false

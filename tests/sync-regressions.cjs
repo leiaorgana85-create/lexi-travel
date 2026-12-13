@@ -90,10 +90,10 @@ function storage(seed={}){let m=new Map(Object.entries(seed));return {getItem:k=
  const eventSheet = {
   getLastRow:()=>eventCells.value?2:1,
   getLastColumn:()=>8,
-  appendRow:value=>{eventCells.value=value;eventCells.appended++;},
+  getMaxRows:()=>1000,
   getRange:()=>({
    getDisplayValues:()=>[[eventCells.value?.[0]||'']],
-   setValues:rows=>{eventCells.value=rows[0];},
+   setValues:rows=>{if(!eventCells.value)eventCells.appended++;eventCells.value=rows[0];},
    setNumberFormat:()=>{},
    sort:()=>{}
   })

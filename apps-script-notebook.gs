@@ -141,7 +141,10 @@ function travelNotebook_upsertNote_(p) {
     values[3]=travelLiteralText_(String(p.title||'').trim()||'Untitled Note');
     values[4]=travelLiteralText_(String(p.body||''));
     values[5]=travelNotebook_bool_(p.pinned); if(c.legacy)values[6]=false; values[c.archived]=false; if(!values[c.order]) values[c.order]=9999;
-    if(row) s.getRange(row,1,1,values.length).setValues([values]); else s.appendRow(values);
+    const target=row||Math.max(2,s.getLastRow()+1);
+    if(target>s.getMaxRows())s.insertRowsAfter(s.getMaxRows(),1);
+    travelSetFreeTextFormats_(s,target,[4,5]);
+    s.getRange(target,1,1,values.length).setValues([values]);
     travelNotebook_rememberId_(id);
     SpreadsheetApp.flush(); return {ok:true,id:id,updatedAt:now.toISOString(),locked:false};
   });

@@ -80,6 +80,7 @@ function visitRecordUpsert_(p){
     if(c.price>=0)values[c.price]=p.price===undefined?travelLiteralText_(rows[i]?.[c.price]||''):visitRecordText_(p.price);
     const target=i>=0?i+2:Math.max(2,sheet.getLastRow()+1);
     if(target>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),1);
+    travelSetFreeTextFormats_(sheet,target,[c.place,c.purpose,c.source,c.area,c.price].filter(i=>i>=0).map(i=>i+1));
     sheet.getRange(target,c.date+1).setNumberFormat('@');
     sheet.getRange(target,1,1,c.width).setValues([values]);SpreadsheetApp.flush();
     return {ok:true,id};

@@ -7,31 +7,38 @@ function phase29TemporaryProbe() {
   const book = SpreadsheetApp.getActiveSpreadsheet();
   if (!book || book.getName() !== 'TEMP — Lexi Travel Phase 3 probe') throw new Error('Refusing non-test spreadsheet');
   const require_ = (ok, message) => { if (!ok) throw new Error(message); };
-  const strings = ['=1+1', '+1', '- item', '@home', "'literal"];
+  const strings = ['=1+1', '+1', '- item', '@home', "'literal", "'90s", '12/25', '1.5', '3', '10%', '$5', '2027-01-02'];
   const stamp = String(Date.now());
   function exact(sheet, row, columns, text) {
     for (const col of columns) {
       const cell = sheet.getRange(row,col);
-      require_(cell.getFormula()==='' && cell.getValue()===text, sheet.getName()+' literal readback failed, column '+col);
+      require_(cell.getFormula()==='' && cell.getValue()===text && cell.getDisplayValue()===text && cell.getNumberFormat()==='@', sheet.getName()+' literal readback failed, column '+col);
     }
   }
   function date(sheet,row,col,value){const cell=sheet.getRange(row,col);require_(cell.getValue() instanceof Date && cell.getDisplayValue()===value,sheet.getName()+' native date failed');}
   const notes=travelNotebook_notesSheet_(), visit=visitSheet_(), plan=planItemsSheet_(), events=eventsSheet_();
+  require_(travelRefreshFreeTextChecks()===0,'Preflight free-text column formats not all @');
   function notesTest(label) {
     const id='travel-note-'+stamp+'-'+label;
-    for(const v of strings){const result=travelNotebook_upsertNote_({id,title:v,body:v,pinned:'false'});require_(result.ok,'Notes upsert failed');const row=travelNotebook_findRow_(id);exact(notes,row,[4,5],v);require_(travelNotebook_getNote_(id).note.Body===v,'Notes get mismatch');}
+    for(const v of strings){const old=travelNotebook_findRow_(id);if(old)notes.getRange(old,4,1,2).setNumberFormat('General');const result=travelNotebook_upsertNote_({id,title:v,body:v,pinned:'false'});require_(result.ok,'Notes upsert failed');const row=travelNotebook_findRow_(id);exact(notes,row,[4,5],v);require_(travelNotebook_getNote_(id).note.Body===v,'Notes get mismatch');}
     require_(travelNotebook_setPinned_({id,pinned:'true'}).ok&&travelNotebook_getNote_(id).note.Pinned,'Pin failed');require_(travelNotebook_deleteNote_({id}).ok,'Notes delete failed');
   }
   require_(travelNotebook_schema_(notes).legacy,'Fresh test copy must have legacy NOTES layout');notesTest('legacy');notes.deleteColumn(7);require_(!travelNotebook_schema_(notes).legacy,'Compact NOTES schema failed');notesTest('compact');
   const visitId='visit-probe-'+stamp,planId='plan-probe-'+stamp,eventId='event-probe-'+stamp,d='2027-01-02';
   const schema=visitRecordSchema_(visit);
   for(const v of strings){
+    const vr=visitRecordRows_(visit).findIndex(r=>String(r[schema.id])===visitId)+2;
+    if(vr>=2)for(const c of [schema.place,schema.purpose,schema.source])visit.getRange(vr,c+1).setNumberFormat('General');
+    const pr=planFindRow_(plan,planId);if(pr)plan.getRange(pr,3).setNumberFormat('General');
+    const er=eventFindRow_(events,eventId);if(er)for(const c of [3,6,7,8])events.getRange(er,c).setNumberFormat('General');
     require_(visitRecordUpsert_({id:visitId,place:v,purpose:v,source:v,create:'true',plannedDate:d}).ok,'Visit upsert failed');
     const visitRow=visitRecordRows_(visit).findIndex(r=>String(r[schema.id])===visitId)+2;exact(visit,visitRow,[1,schema.purpose+1,schema.source+1],v);exact(visit,visitRow,[schema.date+1],d);
     require_(planUpsert_({id:planId,month:'2027-01',text:v,dueDate:d}).ok,'Plan upsert failed');const planRow=planFindRow_(plan,planId);exact(plan,planRow,[3],v);exact(plan,planRow,[2],'2027-01');date(plan,planRow,4,d);
-    require_(eventUpsert_({id:eventId,date:d,title:v,time:v,category:v,details:v,link:v,status:v}).ok,'Event upsert failed');const eventRow=eventFindRow_(events,eventId);exact(events,eventRow,[3,4,5,6,7,8],v);date(events,eventRow,2,d);
+    require_(eventUpsert_({id:eventId,date:d,title:v,time:'9:30 AM',category:'Appointment',details:v,link:v,status:v}).ok,'Event upsert failed');const eventRow=eventFindRow_(events,eventId);exact(events,eventRow,[3,6,7,8],v);date(events,eventRow,2,d);
+    const time=events.getRange(eventRow,4);require_(time.getNumberFormat()!=='@' && time.getValue() instanceof Date && Utilities.formatDate(time.getValue(),book.getSpreadsheetTimeZone(),'HH:mm')==='09:30','EVENTS Time must remain native');
   }
   require_(visitRecordDelete_({id:visitId}).ok,'Visit cleanup failed');require_(planDelete_({id:planId}).ok,'Plan cleanup failed');require_(eventDelete_({id:eventId}).ok,'Event cleanup failed');
+  const formatCell=events.getRange(events.getMaxRows(),3);formatCell.setNumberFormat('General');require_(travelRefreshFreeTextChecks()===1,'CHECKS format drift not detected');formatCell.setNumberFormat('@');require_(travelRefreshFreeTextChecks()===0,'CHECKS format restoration failed');
   // Real bound-sheet flight rebuild and onEdit. Preserve current source data in
   // the copy; use a synthetic missing destination code, with validation removed
   // on the single test cell only so the error can reach the backend.
@@ -49,5 +56,5 @@ function phase29TemporaryProbe() {
   try {onEdit({range:legs.getRange(row,h['To'])});throw new Error('Expected edit failure absent');} catch(e){require_(String(e.message).includes('Missing airport timezone mapping'),'Unexpected onEdit failure');}
   require_(String(checks.getRange('B11').getValue()).includes('Missing airport timezone mapping')&&checks.getRange('B12').getValue() instanceof Date,'onEdit error/time missing');
   legs.deleteRow(row);SpreadsheetApp.flush();require_(checks.getRange('B2:B7').getValues().every(r=>r[0]===0),'Existing integrity counts changed');
-  console.log('PASS real temporary copy: literal text, native dates, Visit text date, dual NOTES schema, ordinary Pin, missing-airport rebuild and onEdit error/time, integrity counts zero');
+  console.log('PASS real temporary copy: literal text, native dates, Visit text date, dual NOTES schema, ordinary Pin, missing-airport rebuild and onEdit error/time, integrity counts zero, 12 string cases, native Event time, format drift/restore');
 }

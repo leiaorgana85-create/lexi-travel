@@ -155,6 +155,51 @@ function travelLiteralText_(value) {
   return /^[=+\-@']/.test(text) ? "'" + text : text;
 }
 
+// Format free-text cells before sending values to Sheets, even on newly allocated rows.
+// Never include date/time/month/checkbox columns in this helper.
+function travelSetFreeTextFormats_(sheet, row, columns) {
+  const sorted = [...new Set(columns)].sort((a,b)=>a-b);
+  for (let i=0; i<sorted.length;) {
+    const first=sorted[i]; let last=first; i++;
+    while(i<sorted.length && sorted[i]===last+1) last=sorted[i++];
+    sheet.getRange(row,first,1,last-first+1).setNumberFormat('@');
+  }
+}
+function travelSetEventTextFormats_(sheet,row) {
+  travelSetFreeTextFormats_(sheet,row,[3,6,7,8]);
+}
+// Count columns (not cells) with at least one data-row format other than @.
+// Read formats only, including the unused grid; never read note contents.
+function travelFreeTextFormatCount_() {
+  const book=SpreadsheetApp.getActiveSpreadsheet();
+  const specs=[['EVENTS',['Title','Details','Link','Status']],['PLAN_ITEMS',['Text']],['VISIT_LIST',['Place','Purpose','Source']],['NOTES',['Title','Body']]];
+  let count=0;
+  for(const [name,fields] of specs) {
+    const sheet=book.getSheetByName(name);
+    if(!sheet) throw Error('Missing sheet: '+name);
+    const headers=sheet.getRange(1,1,1,sheet.getLastColumn()).getDisplayValues()[0];
+    for(const field of fields) {
+      if(headers.filter(h=>h===field).length!==1) throw Error('Missing or duplicate free-text header: '+name+' '+field);
+      const column=headers.indexOf(field)+1;
+      if(sheet.getMaxRows()>1 && sheet.getRange(2,column,sheet.getMaxRows()-1,1).getNumberFormats().some(r=>r[0]!=='@')) count++;
+    }
+  }
+  return count;
+}
+function travelRefreshFreeTextChecks_() {
+  const checks=SpreadsheetApp.getActiveSpreadsheet().getSheetByName('CHECKS');
+  if(!checks) throw Error('Missing CHECKS sheet');
+  const label='Free-text columns not plain text (@)';
+  const existing=checks.getRange(8,1,1,2).getValues()[0];
+  if((existing[0] && existing[0]!==label)||(!existing[0] && existing[1]!=='')) throw Error('CHECKS format slot occupied');
+  const count=travelFreeTextFormatCount_();
+  checks.getRange(8,1,1,2).setValues([[label,count]]);
+  SpreadsheetApp.flush();
+  return count;
+}
+// Explicit read/refresh for format-only edits, which do not fire onEdit.
+function travelRefreshFreeTextChecks() { return travelWriteLock_(travelRefreshFreeTextChecks_); }
+
 // Keep CHECKS' six count formulas intact. Error history is separate and sticky.
 function travelRecordError_(kind, error) {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('CHECKS');
@@ -373,6 +418,7 @@ function calendarViewAppointmentOnEdit_(e) {
       events.insertRowAfter(events.getMaxRows());
     }
 
+    travelSetEventTextFormats_(events,targetRow);
     events.getRange(targetRow, 1, 1, 10).setValues([[
       'sheet-event-' + Utilities.getUuid(),
       dateValue,
@@ -430,6 +476,7 @@ function onEdit(e) {
 
       if (sheetName === 'EVENTS') {
         eventSheetOnEdit_(e);
+        travelRefreshFreeTextChecks_();
         return;
       }
 
@@ -440,9 +487,11 @@ function onEdit(e) {
 
       if (sheetName === 'PLAN_ITEMS') {
         planSheetOnEdit_(e);
+        travelRefreshFreeTextChecks_();
         return;
       }
 
+      if (sheetName === 'VISIT_LIST' || sheetName === 'NOTES') travelRefreshFreeTextChecks_();
       // Notebook rows use their own schema; do not run the legacy note hook.
     });
   } catch (error) {

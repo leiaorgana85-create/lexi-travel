@@ -302,6 +302,8 @@ function flightCreateEvent_(eventId, leg) {
   const eventRow = Math.max(2, sheet.getLastRow() + 1);
   const title = String(leg.displayRoute || '').trim() || (leg.from + '→' + leg.to);
 
+  if(eventRow>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),1);
+  travelSetEventTextFormats_(sheet,eventRow);
   sheet.getRange(eventRow, 1, 1, 10).setValues([[
     travelLiteralText_(eventId),
     '',
@@ -378,7 +380,7 @@ function flightEnsureEventLinkForRow_(sheet, rowNumber) {
     const titleCell = eventsSheet_().getRange(eventRow, 3);
     const currentTitle = String(titleCell.getDisplayValue() || '').trim();
     const nextAutoTitle = (existingRows.length ? existingRows[0].from : leg.from) + '→' + leg.to;
-    if (!currentTitle || currentTitle === priorAutoTitle) titleCell.setValue(nextAutoTitle);
+    if (!currentTitle || currentTitle === priorAutoTitle) titleCell.setNumberFormat('@').setValue(travelLiteralText_(nextAutoTitle));
   }
 
   return eventId;
@@ -508,6 +510,7 @@ function flightRebuildEventCore_(eventId) {
     const status = String(first.status || '').trim();
 
     // In one-tab mode, every Flight field in EVENTS is a generated projection.
+    travelSetEventTextFormats_(eventSheet,eventRow);
     eventSheet.getRange(eventRow, 2, 1, 9).setValues([[
       firstDepartDateValue,
       travelLiteralText_(title),

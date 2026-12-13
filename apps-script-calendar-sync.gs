@@ -116,13 +116,10 @@ function eventUpsert_(p) {
       travelLiteralText_(status)
     ];
 
-    let targetRow = row;
-    if (row) {
-      sheet.getRange(row, 1, 1, 8).setValues([values]);
-    } else {
-      sheet.appendRow(values);
-      targetRow = sheet.getLastRow();
-    }
+    const targetRow = row || Math.max(2,sheet.getLastRow()+1);
+    if(targetRow>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),1);
+    travelSetEventTextFormats_(sheet,targetRow);
+    sheet.getRange(targetRow, 1, 1, 8).setValues([values]);
     sheet.getRange(targetRow, 2).setNumberFormat('yyyy-mm-dd');
 
     SpreadsheetApp.flush();

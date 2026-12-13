@@ -121,6 +121,7 @@ function planUpsert_(p) {
   const targetRow = row || Math.max(2, sheet.getLastRow()+1);
   if(targetRow>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),1);
   sheet.getRange(targetRow, 2).setNumberFormat('@');
+  travelSetFreeTextFormats_(sheet,targetRow,[3]);
   sheet.getRange(targetRow, 4).setNumberFormat('yyyy-mm-dd');
   sheet.getRange(targetRow,1,1,8).setValues([[
     travelLiteralText_(id),

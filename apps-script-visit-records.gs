@@ -1,3 +1,16 @@
+// LEXI Travel Visit List backend.
+// Add this file to the bound Apps Script project and route the three Visit
+// actions from doPost in NotesSync.gs / apps-script-write-router-v2.gs.
+
+function visitSheet_() {
+  const sheet = SpreadsheetApp
+    .getActiveSpreadsheet()
+    .getSheetByName('VISIT_LIST');
+
+  if (!sheet) throw new Error('Missing sheet: VISIT_LIST');
+  return sheet;
+}
+
 // Visit records v2. Existing VISIT_LIST is the only durable source.
 function visitRecordSchema_(sheet){
   const legacy=['Place','Area','Purpose','Approx. price (THB; USD)','Source','Visited','Planned Date','ID','Deleted'],compact=['Place','Purpose','Source','Visited','Planned Date','ID','Deleted'];
@@ -51,7 +64,7 @@ function visitRecordList_(){
 function visitRecordText_(value){
   const s=String(value==null?'':value).trim();
   if(s.length>20000)throw Error('Visit field too long');
-  return s.startsWith('=')?"'"+s:s;
+  return travelLiteralText_(s);
 }
 function visitRecordUpsert_(p){
   return travelWriteLock_(function(){
@@ -63,8 +76,8 @@ function visitRecordUpsert_(p){
     if(i<0&&String(p.create)!=='true')throw Error('Visit no longer exists');
     const values=Array(c.width).fill('');
     values[0]=visitRecordText_(place);values[c.purpose]=visitRecordText_(p.purpose);values[c.source]=visitRecordText_(p.source);values[c.visited]=noteBool_(p.visited);values[c.date]=date;values[c.id]=id;values[c.deleted]=false;
-    if(c.area>=0)values[c.area]=p.area===undefined?(rows[i]?.[c.area]||''):visitRecordText_(p.area);
-    if(c.price>=0)values[c.price]=p.price===undefined?(rows[i]?.[c.price]||''):visitRecordText_(p.price);
+    if(c.area>=0)values[c.area]=p.area===undefined?travelLiteralText_(rows[i]?.[c.area]||''):visitRecordText_(p.area);
+    if(c.price>=0)values[c.price]=p.price===undefined?travelLiteralText_(rows[i]?.[c.price]||''):visitRecordText_(p.price);
     const target=i>=0?i+2:Math.max(2,sheet.getLastRow()+1);
     if(target>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),1);
     sheet.getRange(target,c.date+1).setNumberFormat('@');

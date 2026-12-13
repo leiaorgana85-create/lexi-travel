@@ -3,20 +3,23 @@ on:
   pull_request:
     paths:
       - 'scripts/deploy-apps-script.cjs'
+      - 'scripts/read-apps-script.cjs'
       - 'scripts/travel-backend-release.json'
-      - 'apps-script-notebook.gs'
-      - 'apps-script-visit-records.gs'
+      - '**/*.gs'
       - '.github/workflows/clasp-deploy.yml'
-      - 'tests/notebook-backend.cjs'
-  push:
-    branches: [main]
-    paths:
-      - 'scripts/deploy-apps-script.cjs'
-      - 'scripts/travel-backend-release.json'
-      - 'apps-script-notebook.gs'
-      - 'apps-script-visit-records.gs'
-      - '.github/workflows/clasp-deploy.yml'
+      - 'tests/*backend.cjs'
   workflow_dispatch:
+    inputs:
+      operation:
+        description: 'Read-only staging, approved editor install, or selected-version verification'
+        type: choice
+        options: [inspect, install-editor, verify-selected]
+        default: inspect
+        required: true
+      approved_main:
+        description: 'Exact reviewed current main SHA (required for all modes)'
+        type: string
+        required: true
 permissions:
   contents: read
   checks: read
@@ -31,14 +34,13 @@ jobs:
         with:
           node-version: '22'
       - run: node scripts/deploy-apps-script.cjs --self-test
-      - run: node tests/notebook-backend.cjs
-      - run: node tests/visit-records-backend.cjs
+      - run: node tests/phase29-backend.cjs
       - run: node scripts/deploy-apps-script.cjs
       - run: |
           if DEPLOY_ENABLED=true node scripts/deploy-apps-script.cjs; then exit 1; fi
   production:
     needs: deployment-safety
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     concurrency:
@@ -51,21 +53,20 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
-      - name: Require exact current main and regression success
+      - name: Require exact reviewed current main and regression success
         env:
           GH_TOKEN: ${{ github.token }}
+          APPROVED_MAIN: ${{ inputs.approved_main }}
         run: |
-          for i in $(seq 1 90); do
-            if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$GITHUB_SHA" ]; then exit 1; fi
-            checks=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" --jq '.check_runs[] | [.name,.conclusion] | @tsv')
-            if printf '%s\n' "$checks" | grep -qx $'list-loading\tsuccess'; then exit 0; fi
-            sleep 10
-          done
-          exit 1
+          test "$APPROVED_MAIN" = "$GITHUB_SHA"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          checks=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?per_page=100" --jq '.check_runs[] | [.name,.conclusion] | @tsv')
+          printf '%s\n' "$checks" | grep -qx $'list-loading\tsuccess'
       - run: npm install --global --ignore-scripts --no-audit --no-fund @google/clasp@3.4.1
-      - name: Patch and verify existing deployment
+      - name: Read or install exact source; never select a deployment version
         env:
-          DEPLOY_ENABLED: 'true'
+          RELEASE_MODE: ${{ inputs.operation }}
+          APPROVED_MAIN: ${{ inputs.approved_main }}
           CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
           SCRIPT_ID: ${{ secrets.TRAVEL_SCRIPT_ID }}
           DEPLOYMENT_ID: ${{ secrets.TRAVEL_DEPLOYMENT_ID }}

@@ -98,15 +98,16 @@ function storage(seed={}){let m=new Map(Object.entries(seed));return {getItem:k=
    sort:()=>{}
   })
  };
- const eventCtx={SpreadsheetApp:{getActiveSpreadsheet:()=>({getSheetByName:()=>eventSheet}),flush:()=>{}}};
+ const eventCtx={LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},SpreadsheetApp:{getActiveSpreadsheet:()=>({getSheetByName:()=>eventSheet}),flush:()=>{}}};
  vm.createContext(eventCtx);
+ vm.runInContext(src('apps-script-write-router-v2.gs'),eventCtx);
  vm.runInContext(src('apps-script-calendar-sync.gs'),eventCtx);
  const fixture={id:'event-date-regression',date:'2026-11-17',title:'Pest control',category:'Appointment'};
  assert.equal(eventCtx.eventUpsert_(fixture).ok,true);
- assert.equal(eventCells.value[1].toISOString(),'2026-11-17T00:00:00.000Z');
+ assert.equal(eventCells.value[1],Date.UTC(2026,10,17)/86400000+25569);
  assert.equal(eventCells.appended,1);
  assert.equal(eventCtx.eventUpsert_({...fixture,title:'Updated'}).ok,true);
- assert.equal(eventCells.value[1].toISOString(),'2026-11-17T00:00:00.000Z');
+ assert.equal(eventCells.value[1],Date.UTC(2026,10,17)/86400000+25569);
  assert.equal(eventCells.appended,1);
  assert.equal(eventCtx.eventUpsert_({...fixture,date:'2026-02-30'}).ok,false);
  out.push({test:'event-upsert-persists-native-date-and-rejects-invalid-date',passed:true});

@@ -20,24 +20,14 @@ function doPost(e) {
       .trim()
       .toLowerCase();
 
-    if (action === 'notecapabilities') {
-      return json_({ ok: true, noteWrite: true, noteOrder: true, version: 3 });
+    if (action === 'ping' || action === 'data') return doGet(e);
+
+    if (/^notes(?:list|get|search|ping|upsert|pin|delete)$/.test(action)) {
+      return json_(travelNotebookDispatch_(action, e.parameter || {}, 'POST'));
     }
 
-    if (action === 'noteupsert') {
-      return json_(noteUpsert_(e.parameter || {}));
-    }
-
-    if (action === 'notepin') {
-      return json_(notePin_(e.parameter || {}));
-    }
-
-    if (action === 'noteorder') {
-      return json_(noteOrder_(e.parameter || {}));
-    }
-
-    if (action === 'notedelete') {
-      return json_(noteDelete_(e.parameter || {}));
+    if (/^note(?:capabilities|upsert|pin|order|delete)$/.test(action)) {
+      return json_({ ok: false, error: 'Legacy note editor retired' });
     }
 
     if (action === 'eventcapabilities') {
@@ -68,36 +58,18 @@ function doPost(e) {
       return json_(planDelete_(e.parameter || {}));
     }
 
-    if (action === 'shoppingcapabilities') {
-      return json_({ ok: true, shoppingWrite: true, version: 4 });
+    if (action === 'visitrecordlist') {
+      return json_(visitRecordList_());
     }
-
-    if (action === 'shoppinglist') {
-      return json_(shoppingList_());
+    if (action === 'visitrecordupsert') {
+      return json_(visitRecordUpsert_(e.parameter || {}));
     }
-
-    if (action === 'shoppingsetbought') {
-      return json_(shoppingSetBought_(e.parameter || {}));
-    }
-
-    if (action === 'shoppingupsert') {
-      return json_(shoppingUpsert_(e.parameter || {}));
-    }
-
-    if (action === 'shoppingdelete') {
-      return json_(shoppingDelete_(e.parameter || {}));
+    if (action === 'visitrecorddelete') {
+      return json_(visitRecordDelete_(e.parameter || {}));
     }
 
     if (action === 'visitcapabilities') {
       return json_({ ok: true, visitWrite: true, version: 1 });
-    }
-
-    if (action === 'visitlist') {
-      return json_(visitList_());
-    }
-
-    if (action === 'visitsetvisited') {
-      return json_(visitSetVisited_(e.parameter || {}));
     }
 
     return json_({ ok: false, error: 'Unknown write action' });
@@ -140,7 +112,7 @@ function noteBool_(value) {
   return value === true || String(value || '').trim().toLowerCase() === 'true';
 }
 
-function noteWriteLock_(fn) {
+function travelWriteLock_(fn) {
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
@@ -148,6 +120,53 @@ function noteWriteLock_(fn) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function noteWriteLock_(fn) {
+  return travelWriteLock_(fn);
+}
+
+// Convert a validated YYYY-MM-DD into a Google Sheets date serial without
+// involving the Apps Script project timezone. 1970-01-01 is serial 25569.
+function travelSheetDateSerial_(value) {
+  const text = String(value || '').trim();
+  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const utc = Date.UTC(year, month - 1, day);
+  const date = new Date(utc);
+
+  if (date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day) {
+    return null;
+  }
+
+  return utc / 86400000 + 25569;
+}
+
+// Sheets interprets a leading formula marker or apostrophe as input syntax.
+// A single protective apostrophe is consumed by Sheets, not part of the stored text.
+function travelLiteralText_(value) {
+  const text = String(value == null ? '' : value);
+  return /^[=+\-@']/.test(text) ? "'" + text : text;
+}
+
+// Keep CHECKS' six count formulas intact. Error history is separate and sticky.
+function travelRecordError_(kind, error) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('CHECKS');
+  if (!sheet) throw new Error('Missing CHECKS sheet; original error: ' + String(error && error.message || error));
+  const row = kind === 'flight' ? 9 : 11;
+  const label = kind === 'flight' ? 'Flight rebuild' : 'onEdit';
+  const labels = [label + ' last error', label + ' last error time'];
+  const existing = sheet.getRange(row, 1, 2, 1).getDisplayValues();
+  if (existing.some((v,i) => v[0] && v[0] !== labels[i])) throw new Error('CHECKS error slots occupied; original error: ' + String(error && error.message || error));
+  sheet.getRange(row, 1, 2, 2).setValues([[labels[0], travelLiteralText_(String(error && error.message || error))], [labels[1], new Date()]]);
+  sheet.getRange(row + 1, 2).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+  SpreadsheetApp.flush();
 }
 
 function noteUpsert_(p) {
@@ -305,198 +324,6 @@ function handleNotesOnEdit_(e) {
   }
 }
 
-function shoppingSheet_() {
-  const sheet = SpreadsheetApp
-    .getActiveSpreadsheet()
-    .getSheetByName('SHOPPING_LIST');
-
-  if (!sheet) {
-    throw new Error('Missing sheet: SHOPPING_LIST');
-  }
-
-  return sheet;
-}
-
-function shoppingColumns_(sheet) {
-  const lastColumn = sheet.getLastColumn();
-  const headers = sheet.getRange(1, 1, 1, lastColumn).getDisplayValues()[0];
-  const column = name => headers.indexOf(name) + 1;
-
-  const columns = {
-    store: column('Store'),
-    category: column('Category'),
-    product: column('Product'),
-    thaiProductName: column('Thai product name'),
-    note: column('Purpose / note'),
-    price: column('Approx. price (THB; USD)'),
-    source: column('Source'),
-    bought: column('Bought')
-  };
-
-  if (!columns.product) throw new Error('Missing SHOPPING_LIST Product column');
-  if (!columns.bought) throw new Error('Missing SHOPPING_LIST Bought column');
-
-  return columns;
-}
-
-function shoppingFindRowByProduct_(sheet, columns, product) {
-  const wanted = String(product || '').trim();
-  if (!wanted) return 0;
-
-  const lastRow = sheet.getLastRow();
-  if (lastRow < 2) return 0;
-
-  const products = sheet
-    .getRange(2, columns.product, lastRow - 1, 1)
-    .getDisplayValues();
-
-  let foundRow = 0;
-  for (let i = 0; i < products.length; i += 1) {
-    if (String(products[i][0] || '').trim() !== wanted) continue;
-    if (foundRow) throw new Error('Duplicate SHOPPING_LIST Product: ' + wanted);
-    foundRow = i + 2;
-  }
-
-  return foundRow;
-}
-
-function shoppingFirstBlankProductRow_(sheet, columns) {
-  const maxRows = sheet.getMaxRows();
-  if (maxRows < 2) {
-    sheet.insertRowsAfter(maxRows, 2 - maxRows);
-    return 2;
-  }
-
-  const products = sheet
-    .getRange(2, columns.product, maxRows - 1, 1)
-    .getDisplayValues();
-
-  for (let i = 0; i < products.length; i += 1) {
-    if (!String(products[i][0] || '').trim()) return i + 2;
-  }
-
-  sheet.insertRowAfter(maxRows);
-  return maxRows + 1;
-}
-
-function shoppingList_() {
-  const sheet = shoppingSheet_();
-  const lastRow = sheet.getLastRow();
-  if (lastRow < 2) return { ok: true, version: 4, items: [] };
-
-  const columns = shoppingColumns_(sheet);
-  const width = sheet.getLastColumn();
-  const values = sheet.getRange(2, 1, lastRow - 1, width).getValues();
-
-  const valueAt = (row, columnNumber) =>
-    columnNumber ? String(row[columnNumber - 1] || '').trim() : '';
-
-  const items = values
-    .map(row => ({
-      store: valueAt(row, columns.store),
-      category: valueAt(row, columns.category),
-      product: valueAt(row, columns.product),
-      thaiProductName: valueAt(row, columns.thaiProductName),
-      note: valueAt(row, columns.note),
-      price: valueAt(row, columns.price),
-      source: valueAt(row, columns.source),
-      bought: noteBool_(row[columns.bought - 1])
-    }))
-    .filter(item => item.product);
-
-  return { ok: true, version: 4, items: items };
-}
-
-function shoppingSetBought_(p) {
-  return noteWriteLock_(function () {
-    const product = String(p.product || '').trim();
-    if (!product) return { ok: false, error: 'Missing product' };
-
-    const sheet = shoppingSheet_();
-    const columns = shoppingColumns_(sheet);
-    const targetRow = shoppingFindRowByProduct_(sheet, columns, product);
-
-    if (!targetRow) return { ok: false, error: 'Shopping item not found' };
-
-    const bought = noteBool_(p.bought);
-    sheet.getRange(targetRow, columns.bought).setValue(bought);
-    SpreadsheetApp.flush();
-
-    return { ok: true, product: product, bought: bought };
-  });
-}
-
-function shoppingUpsert_(p) {
-  return noteWriteLock_(function () {
-    const originalProduct = String(p.originalProduct || '').trim();
-    const product = String(p.product || '').trim();
-
-    if (!product) return { ok: false, error: 'Product is required' };
-
-    const sheet = shoppingSheet_();
-    const columns = shoppingColumns_(sheet);
-    const width = sheet.getLastColumn();
-
-    let targetRow = 0;
-    if (originalProduct) {
-      targetRow = shoppingFindRowByProduct_(sheet, columns, originalProduct);
-      if (!targetRow) return { ok: false, error: 'Shopping item no longer exists' };
-    }
-
-    const duplicateRow = shoppingFindRowByProduct_(sheet, columns, product);
-    if (duplicateRow && duplicateRow !== targetRow) {
-      return { ok: false, error: 'A shopping item with that Product already exists' };
-    }
-
-    let values;
-    if (targetRow) {
-      values = sheet.getRange(targetRow, 1, 1, width).getValues()[0];
-    } else {
-      targetRow = shoppingFirstBlankProductRow_(sheet, columns);
-      values = sheet.getRange(targetRow, 1, 1, width).getValues()[0];
-      values[columns.bought - 1] = false;
-    }
-
-    if (columns.store) values[columns.store - 1] = String(p.store || '').trim();
-    if (columns.category) values[columns.category - 1] = String(p.category || '').trim();
-    values[columns.product - 1] = product;
-    if (columns.thaiProductName) values[columns.thaiProductName - 1] = String(p.thaiProductName || '').trim();
-    if (columns.note) values[columns.note - 1] = String(p.note || '').trim();
-    if (columns.price) values[columns.price - 1] = String(p.price || '').trim();
-    if (columns.source) values[columns.source - 1] = String(p.source || '').trim();
-    if (Object.prototype.hasOwnProperty.call(p, 'bought')) {
-      values[columns.bought - 1] = noteBool_(p.bought);
-    }
-
-    sheet.getRange(targetRow, 1, 1, width).setValues([values]);
-    SpreadsheetApp.flush();
-
-    return {
-      ok: true,
-      created: !originalProduct,
-      originalProduct: originalProduct,
-      product: product
-    };
-  });
-}
-
-function shoppingDelete_(p) {
-  return noteWriteLock_(function () {
-    const product = String(p.product || '').trim();
-    if (!product) return { ok: false, error: 'Missing product' };
-
-    const sheet = shoppingSheet_();
-    const columns = shoppingColumns_(sheet);
-    const targetRow = shoppingFindRowByProduct_(sheet, columns, product);
-
-    if (!targetRow) return { ok: true, product: product, alreadyMissing: true };
-
-    sheet.deleteRow(targetRow);
-    SpreadsheetApp.flush();
-    return { ok: true, product: product, deleted: true };
-  });
-}
-
 const CALENDAR_VIEW_APPOINTMENT_FORM_ = {
   sheetName: 'CALENDAR_VIEW',
   dateCell: 'R2',
@@ -549,15 +376,16 @@ function calendarViewAppointmentOnEdit_(e) {
     events.getRange(targetRow, 1, 1, 10).setValues([[
       'sheet-event-' + Utilities.getUuid(),
       dateValue,
-      title,
-      timeValue,
+      travelLiteralText_(title),
+      typeof timeValue === 'string' ? travelLiteralText_(timeValue) : timeValue,
       'Appointment',
-      details,
+      travelLiteralText_(details),
       '',
       '',
       '',
       ''
     ]]);
+    events.getRange(targetRow, 2).setNumberFormat('yyyy-mm-dd');
 
     sortEventsByDate_();
 
@@ -584,35 +412,41 @@ function calendarViewAppointmentOnEdit_(e) {
 function onEdit(e) {
   if (!e || !e.range) return;
 
-  // FLIGHT_LEGS validation/cleanup runs before recalculation.
-  flightHardeningOnEdit_(e);
-  flightLegsOnEdit_(e);
+  try {
+    return travelWriteLock_(function () {
 
-  const sheetName = e.range.getSheet().getName();
+      // FLIGHT_LEGS validation/cleanup runs before recalculation.
+      flightHardeningOnEdit_(e);
+      flightLegsOnEdit_(e);
 
-  // Flight edits can create or move generated EVENTS rows, so sort only after
-  // FlightHardening + FlightLegs have finished rebuilding the projection.
-  if (sheetName === 'FLIGHT_LEGS' || sheetName === 'AIRPORT_TZ') {
-    sortEventsByDate_();
-    return;
-  }
+      const sheetName = e.range.getSheet().getName();
 
-  if (sheetName === 'EVENTS') {
-    eventSheetOnEdit_(e);
-    return;
-  }
+      // Flight edits can create or move generated EVENTS rows, so sort only after
+      // FlightHardening + FlightLegs have finished rebuilding the projection.
+      if (sheetName === 'FLIGHT_LEGS' || sheetName === 'AIRPORT_TZ') {
+        sortEventsByDate_();
+        return;
+      }
 
-  if (sheetName === 'CALENDAR_VIEW') {
-    calendarViewAppointmentOnEdit_(e);
-    return;
-  }
+      if (sheetName === 'EVENTS') {
+        eventSheetOnEdit_(e);
+        return;
+      }
 
-  if (sheetName === 'PLAN_ITEMS') {
-    planSheetOnEdit_(e);
-    return;
-  }
+      if (sheetName === 'CALENDAR_VIEW') {
+        calendarViewAppointmentOnEdit_(e);
+        return;
+      }
 
-  if (sheetName === 'NOTES') {
-    handleNotesOnEdit_(e);
+      if (sheetName === 'PLAN_ITEMS') {
+        planSheetOnEdit_(e);
+        return;
+      }
+
+      // Notebook rows use their own schema; do not run the legacy note hook.
+    });
+  } catch (error) {
+    travelRecordError_('edit', error);
+    throw error;
   }
 }

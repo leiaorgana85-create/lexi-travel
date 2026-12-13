@@ -1,0 +1,53 @@
+// Run only in a newly made disposable copy, after installing the exact reviewed
+// candidate modules in THAT COPY's bound Apps Script project. Do not deploy it.
+// The copy must be named TEMP — Lexi Travel Phase 3 probe. This function writes
+// synthetic rows and intentionally alters the copied NOTES schema and CHECKS.
+// It is not part of the production release. No actual record contents are logged.
+function phase29TemporaryProbe() {
+  const book = SpreadsheetApp.getActiveSpreadsheet();
+  if (!book || book.getName() !== 'TEMP — Lexi Travel Phase 3 probe') throw new Error('Refusing non-test spreadsheet');
+  const require_ = (ok, message) => { if (!ok) throw new Error(message); };
+  const strings = ['=1+1', '+1', '- item', '@home', "'literal"];
+  const stamp = String(Date.now());
+  function exact(sheet, row, columns, text) {
+    for (const col of columns) {
+      const cell = sheet.getRange(row,col);
+      require_(cell.getFormula()==='' && cell.getValue()===text, sheet.getName()+' literal readback failed, column '+col);
+    }
+  }
+  function date(sheet,row,col,value){const cell=sheet.getRange(row,col);require_(cell.getValue() instanceof Date && cell.getDisplayValue()===value,sheet.getName()+' native date failed');}
+  const notes=travelNotebook_notesSheet_(), visit=visitSheet_(), plan=planItemsSheet_(), events=eventsSheet_();
+  function notesTest(label) {
+    const id='travel-note-'+stamp+'-'+label;
+    for(const v of strings){const result=travelNotebook_upsertNote_({id,title:v,body:v,pinned:'false'});require_(result.ok,'Notes upsert failed');const row=travelNotebook_findRow_(id);exact(notes,row,[4,5],v);require_(travelNotebook_getNote_(id).note.Body===v,'Notes get mismatch');}
+    require_(travelNotebook_setPinned_({id,pinned:'true'}).ok&&travelNotebook_getNote_(id).note.Pinned,'Pin failed');require_(travelNotebook_deleteNote_({id}).ok,'Notes delete failed');
+  }
+  require_(travelNotebook_schema_(notes).legacy,'Fresh test copy must have legacy NOTES layout');notesTest('legacy');notes.deleteColumn(7);require_(!travelNotebook_schema_(notes).legacy,'Compact NOTES schema failed');notesTest('compact');
+  const visitId='visit-probe-'+stamp,planId='plan-probe-'+stamp,eventId='event-probe-'+stamp,d='2027-01-02';
+  const schema=visitRecordSchema_(visit);
+  for(const v of strings){
+    require_(visitRecordUpsert_({id:visitId,place:v,purpose:v,source:v,create:'true',plannedDate:d}).ok,'Visit upsert failed');
+    const visitRow=visitRecordRows_(visit).findIndex(r=>String(r[schema.id])===visitId)+2;exact(visit,visitRow,[1,schema.purpose+1,schema.source+1],v);exact(visit,visitRow,[schema.date+1],d);
+    require_(planUpsert_({id:planId,month:'2027-01',text:v,dueDate:d}).ok,'Plan upsert failed');const planRow=planFindRow_(plan,planId);exact(plan,planRow,[3],v);exact(plan,planRow,[2],'2027-01');date(plan,planRow,4,d);
+    require_(eventUpsert_({id:eventId,date:d,title:v,time:v,category:v,details:v,link:v,status:v}).ok,'Event upsert failed');const eventRow=eventFindRow_(events,eventId);exact(events,eventRow,[3,4,5,6,7,8],v);date(events,eventRow,2,d);
+  }
+  require_(visitRecordDelete_({id:visitId}).ok,'Visit cleanup failed');require_(planDelete_({id:planId}).ok,'Plan cleanup failed');require_(eventDelete_({id:eventId}).ok,'Event cleanup failed');
+  // Real bound-sheet flight rebuild and onEdit. Preserve current source data in
+  // the copy; use a synthetic missing destination code, with validation removed
+  // on the single test cell only so the error can reach the backend.
+  const legs=flightLegsSheet_(), h=flightHeaders_(legs), tz=flightAirportTimezones_();
+  const from=Object.keys(tz).find(k=>/^[A-Z]{3}$/.test(k));const to=['ZZZ','QQQ','XXX'].find(k=>!tz[k]);require_(from&&to,'Missing airport fixture unavailable');
+  const row=legs.getLastRow()+1;if(row>legs.getMaxRows())legs.insertRowsAfter(legs.getMaxRows(),1);
+  const flightId='evt_flight_probe_'+stamp;
+  const values=Array(legs.getLastColumn()).fill('');
+  const assign=(key,value)=>{require_(h[key]>0,'Missing flight fixture header '+key);values[h[key]-1]=value;};
+  assign('Event ID',flightId);assign('Leg #',1);assign('Flight #','XX1');assign('From',from);assign('To',to);assign('Depart Date',new Date('2027-01-02T00:00:00Z'));assign('Depart Time','09:00');assign('Arrive Date',new Date('2027-01-02T00:00:00Z'));assign('Arrive Time','12:00');
+  const range=legs.getRange(row,1,1,values.length);range.clearDataValidations();for(const key of ['Depart Date','Arrive Date'])legs.getRange(row,h[key]).setNumberFormat('yyyy-mm-dd');for(const key of ['Depart Time','Arrive Time'])legs.getRange(row,h[key]).setNumberFormat('@');range.setValues([values]);SpreadsheetApp.flush();
+  const checks=book.getSheetByName('CHECKS');
+  try { rebuildFlightEvent_(flightId);throw new Error('Expected flight failure absent'); } catch(e){require_(String(e.message).includes('Missing airport timezone mapping'),'Unexpected rebuild failure');}
+  require_(String(checks.getRange('B9').getValue()).includes('Missing airport timezone mapping')&&checks.getRange('B10').getValue() instanceof Date,'Flight error/time missing');
+  try {onEdit({range:legs.getRange(row,h['To'])});throw new Error('Expected edit failure absent');} catch(e){require_(String(e.message).includes('Missing airport timezone mapping'),'Unexpected onEdit failure');}
+  require_(String(checks.getRange('B11').getValue()).includes('Missing airport timezone mapping')&&checks.getRange('B12').getValue() instanceof Date,'onEdit error/time missing');
+  legs.deleteRow(row);SpreadsheetApp.flush();require_(checks.getRange('B2:B7').getValues().every(r=>r[0]===0),'Existing integrity counts changed');
+  console.log('PASS real temporary copy: literal text, native dates, Visit text date, dual NOTES schema, ordinary Pin, missing-airport rebuild and onEdit error/time, integrity counts zero');
+}

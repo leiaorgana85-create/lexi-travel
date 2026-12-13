@@ -37,7 +37,8 @@ function planNormalizeMonth_(value) {
   if (!text) return '';
 
   const match = text.match(/^(\d{4})-(\d{2})(?:-\d{2})?$/);
-  return match ? `${match[1]}-${match[2]}` : '';
+  return match && Number(match[2]) >= 1 && Number(match[2]) <= 12
+    ? `${match[1]}-${match[2]}` : '';
 }
 
 function planNormalizeDueDate_(value) {
@@ -116,31 +117,21 @@ function planUpsert_(p) {
       sortOrder = Number(existing[5] || 9999);
     }
 
-    sheet.getRange(row, 2).setNumberFormat('@');
-    sheet.getRange(row, 1, 1, 8).setValues([[
-      id,
-      month,
-      text,
-      dueDate,
-      completed,
-      sortOrder,
-      now,
-      false
-    ]]);
-  } else {
-    sheet.appendRow([
-      id,
-      month,
-      text,
-      dueDate,
-      completed,
-      sortOrder,
-      now,
-      false
-    ]);
-    const newRow = sheet.getLastRow();
-    sheet.getRange(newRow, 2).setNumberFormat('@').setValue(month);
   }
+  const targetRow = row || Math.max(2, sheet.getLastRow()+1);
+  if(targetRow>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),1);
+  sheet.getRange(targetRow, 2).setNumberFormat('@');
+  sheet.getRange(targetRow, 4).setNumberFormat('yyyy-mm-dd');
+  sheet.getRange(targetRow,1,1,8).setValues([[
+    travelLiteralText_(id),
+    month,
+    travelLiteralText_(text),
+    dueDate ? travelSheetDateSerial_(dueDate) : '',
+    completed,
+    sortOrder,
+    now,
+    false
+  ]]);
 
   SpreadsheetApp.flush();
   return {
@@ -163,10 +154,7 @@ function planDelete_(p) {
     return { ok: true, id: id, alreadyMissing: true };
   }
 
-  const values = sheet.getRange(row, 1, 1, 8).getValues()[0];
-  values[6] = new Date();
-  values[7] = true;
-  sheet.getRange(row, 1, 1, 8).setValues([values]);
+  sheet.getRange(row, 7, 1, 2).setValues([[new Date(),true]]);
   SpreadsheetApp.flush();
 
   return { ok: true, id: id, archived: true };

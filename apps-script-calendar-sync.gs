@@ -95,89 +95,113 @@ function eventUpsert_(p) {
   const link = String(p.link || '').trim();
   const status = String(p.status || '').trim();
 
-  if (!id) {
-    return { ok: false, error: 'Missing event ID' };
-  }
+  if (!id) return { ok: false, error: 'Missing event ID' };
+  if (eventIsGeneratedFlightId_(id)) return eventGeneratedFlightError_(id);
 
-  if (eventIsGeneratedFlightId_(id)) {
-    return eventGeneratedFlightError_(id);
-  }
+  const dateSerial = travelSheetDateSerial_(date);
+  if (dateSerial === null) return { ok: false, error: 'Invalid event date' };
+  if (!title) return { ok: false, error: 'Missing event title' };
 
-  if (!date) {
-    return { ok: false, error: 'Missing event date' };
-  }
+  return travelWriteLock_(function () {
+    const sheet = eventsSheet_();
+    const row = eventFindRow_(sheet, id);
+    const values = [
+      travelLiteralText_(id),
+      dateSerial,
+      travelLiteralText_(title),
+      travelLiteralText_(time),
+      travelLiteralText_(category),
+      travelLiteralText_(details),
+      travelLiteralText_(link),
+      travelLiteralText_(status)
+    ];
 
-  const parsedDate = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(date + 'T00:00:00Z') : null;
-  if (!parsedDate || isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date) {
-    return { ok: false, error: 'Invalid event date' };
-  }
+    let targetRow = row;
+    if (row) {
+      sheet.getRange(row, 1, 1, 8).setValues([values]);
+    } else {
+      sheet.appendRow(values);
+      targetRow = sheet.getLastRow();
+    }
+    sheet.getRange(targetRow, 2).setNumberFormat('yyyy-mm-dd');
 
-  if (!title) {
-    return { ok: false, error: 'Missing event title' };
-  }
+    SpreadsheetApp.flush();
+    sortEventsByDate_();
+    SpreadsheetApp.flush();
 
-  const sheet = eventsSheet_();
-  const row = eventFindRow_(sheet, id);
-  const values = [
-    id,
-    parsedDate,
-    title,
-    time,
-    category,
-    details,
-    link,
-    status
-  ];
-
-  if (row) {
-    sheet.getRange(row, 1, 1, 8).setValues([values]);
-  } else {
-    sheet.appendRow(values);
-  }
-  sheet.getRange(row || sheet.getLastRow(), 2).setNumberFormat('yyyy-mm-dd');
-
-  SpreadsheetApp.flush();
-  sortEventsByDate_();
-  SpreadsheetApp.flush();
-
-  return {
-    ok: true,
-    id: id
-  };
+    return { ok: true, id: id };
+  });
 }
 
 function eventDelete_(p) {
   const id = String(p.id || '').trim();
 
-  if (!id) {
-    return { ok: false, error: 'Missing event ID' };
+  if (!id) return { ok: false, error: 'Missing event ID' };
+  if (eventIsGeneratedFlightId_(id)) return eventGeneratedFlightError_(id);
+
+  return travelWriteLock_(function () {
+    const sheet = eventsSheet_();
+    const row = eventFindRow_(sheet, id);
+
+    if (!row) {
+      return { ok: true, id: id, alreadyMissing: true };
+    }
+
+    sheet.deleteRow(row);
+    SpreadsheetApp.flush();
+    sortEventsByDate_();
+    SpreadsheetApp.flush();
+
+    return { ok: true, id: id, deleted: true };
+  });
+}
+
+function eventGeneratedFlightIdForEditedRow_(sheet, rowNumber, e) {
+  const currentId = String(sheet.getRange(rowNumber, 1).getDisplayValue() || '').trim();
+  if (eventIsGeneratedFlightId_(currentId)) return currentId;
+
+  const editTouchesId =
+    e && e.range &&
+    e.range.getRow() === rowNumber &&
+    e.range.getNumRows() === 1 &&
+    e.range.getColumn() <= 1 &&
+    e.range.getLastColumn() >= 1;
+
+  const oldId = editTouchesId ? String(e.oldValue || '').trim() : '';
+  if (eventIsGeneratedFlightId_(oldId)) return oldId;
+
+  const category = String(sheet.getRange(rowNumber, 5).getDisplayValue() || '').trim().toLowerCase();
+  if (category !== 'flight') return '';
+
+  // Multi-cell edits do not expose oldValue. Recover only when exactly one
+  // canonical flight Event ID is missing from EVENTS; otherwise fail closed.
+  const generatedIds = [...new Set(
+    flightAllLegRows_().map(row => String(row.eventId || '').trim()).filter(Boolean)
+  )];
+  const lastRow = sheet.getLastRow();
+  const present = new Set(
+    lastRow < 2 ? [] :
+      sheet.getRange(2, 1, lastRow - 1, 1).getDisplayValues()
+        .map(row => String(row[0] || '').trim()).filter(Boolean)
+  );
+  const missing = generatedIds.filter(id => !present.has(id));
+  return missing.length === 1 ? missing[0] : '';
+}
+
+function eventRestoreGeneratedFlightEdit_(sheet, rowNumber, e) {
+  const eventId = eventGeneratedFlightIdForEditedRow_(sheet, rowNumber, e);
+  if (!eventId) return false;
+
+  if (!flightLegRowsForEvent_(eventId).length) {
+    throw new Error('Generated Flight source is missing for Event ID: ' + eventId);
   }
 
-  if (eventIsGeneratedFlightId_(id)) {
-    return eventGeneratedFlightError_(id);
+  const idCell = sheet.getRange(rowNumber, 1);
+  if (String(idCell.getDisplayValue() || '').trim() !== eventId) {
+    idCell.setValue(eventId);
   }
-
-  const sheet = eventsSheet_();
-  const row = eventFindRow_(sheet, id);
-
-  if (!row) {
-    return {
-      ok: true,
-      id: id,
-      alreadyMissing: true
-    };
-  }
-
-  sheet.deleteRow(row);
-  SpreadsheetApp.flush();
-  sortEventsByDate_();
-  SpreadsheetApp.flush();
-
-  return {
-    ok: true,
-    id: id,
-    deleted: true
-  };
+  rebuildFlightEvent_(eventId);
+  return true;
 }
 
 // Helper for normal events entered directly in the EVENTS sheet.
@@ -204,6 +228,11 @@ function eventSheetOnEdit_(e) {
   let shouldSort = false;
 
   for (let row = firstRow; row <= lastRow; row++) {
+    if (eventRestoreGeneratedFlightEdit_(sheet, row, e)) {
+      shouldSort = true;
+      continue;
+    }
+
     const idCell = sheet.getRange(row, 1);
     const existingId = String(idCell.getValue() || '').trim();
     const requiredValues = sheet.getRange(row, 2, 1, 4).getDisplayValues()[0];

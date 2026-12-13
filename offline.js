@@ -51,6 +51,7 @@
     }catch(_){/* Preserve malformed recovery storage; do not guess. */}
     window.lexiTravelSyncStatus?.update();
   }
+  window.lexiTravelCleanupRetired=cleanupRetired;
   cleanupRetired();
   function updateStatus(){if(!badge)return;const n=Object.keys(read(QUEUE)).length;badge.textContent=navigator.onLine===false?'Offline · saved data':n?`${n} waiting to sync`:'';badge.hidden=!badge.textContent}
   function json(data){return new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}})}
@@ -70,9 +71,9 @@
     revision++;const queue=read(QUEUE);queue[queuedId(p)]=record;write(QUEUE,queue);updateStatus();return record;
   }
   function acknowledge(p,record){
-    const queue=read(QUEUE);if(queue[queuedId(p)]?.token!==record.token)return;
+    const queue=read(QUEUE);if(queue[queuedId(p)]?.token!==record.token)return false;
     revision++;
-    delete queue[queuedId(p)];write(QUEUE,queue);cleanupRetired();updateStatus();
+    delete queue[queuedId(p)];write(QUEUE,queue);cleanupRetired();updateStatus();return true;
   }
   function sendCheck(p,record,input,init){
     // Direct edits and background retries must use the same per-row lane.
@@ -84,12 +85,19 @@
       if(navigator.onLine===false)return json({ok:true,queued:true});
       try{
         const response=await boundedFetch(input,init);
-        if(response.ok){
-          const data=await response.clone().json();
-          if(data.ok){acknowledge(p,record);return response}
-          if(data.error){updateStatus();return response;}
+        if(response.status<500){
+          let data;try{data=await response.clone().json()}catch(_){}
+          if(response.ok&&data?.ok===true){acknowledge(p,record);return response}
+          if(data?.ok===false||(response.status>=400&&response.status<500)){
+            // Terminal rejection of a retired toggle is not a live write failure.
+            // Do not log place/product names, keys or backend error text.
+            if(acknowledge(p,record)){
+              console.warn('Retired list edit rejected; recovery entry cleared: '+record.action);
+              if(data?.ok===false)window.lexiTravelSyncStatus?.contact(true);
+            }
+            return response;
+          }
         }
-        if(response.status>=400&&response.status<500)return response;
       }catch(_){/* The durable choice remains available for the next retry. */}
       updateStatus();return json({ok:true,queued:true});
     });

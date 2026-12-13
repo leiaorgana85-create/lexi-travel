@@ -43,6 +43,48 @@
     const p=readPending(),token=pendingToken(),record={...payload,_pendingToken:token,pin:undefined};
     delete record.pin;p[payload.id]=record;writePending(p);return token;
   }
+  // Transfer old Travel drafts into the native durable queue before removing
+  // legacy storage. No network call occurs until the synchronous handoff ends.
+  function recoverLegacyDrafts(){
+    const legacyKey='lexiTravelNoteDraftsV1';
+    if(!localStorage.getItem(KEY_STORAGE))return false;
+    const raw=localStorage.getItem(legacyKey);if(raw===null)return false;
+    let changed=false;
+    try{
+      const drafts=JSON.parse(raw);
+      if(!drafts||typeof drafts!=='object'||Array.isArray(drafts))return false;
+      const cacheRaw=localStorage.getItem('lexiTravelNotesCacheV1');
+      const cached=cacheRaw===null?[]:JSON.parse(cacheRaw);
+      const base=Array.isArray(cached)?cached:[];
+      for(const [oldId,draft] of Object.entries(drafts)){
+        if(!draft||typeof draft!=='object')continue;
+        if(draft._syncedAt&&Number(draft.savedAt||0)<=Number(draft._syncedAt)&&!draft._localDeleted)continue;
+        const source={...base.find(n=>String(n.ID)===oldId),...draft};
+        if(draft._localDeleted){
+          // A queued deletion is not a note to resurrect. Native delete is
+          // idempotent, including an ID that never reached the server.
+          const deletes=readPendingDeletes();
+          if(!deletes[oldId]){deletes[oldId]={token:pendingToken(),locked:isTrue(source.Locked)};localStorage.setItem(DELETE_STORAGE,JSON.stringify(deletes))}
+        }else{
+          if(typeof source.Title!=='string'||typeof source.Body!=='string'||isTrue(source.Locked)||/\bread[- ]?only\b/i.test(String(source.Category||'')))continue;
+          const id=draft._nativeRecoveryId||noteId();
+          if(!draft._nativeRecoveryId){
+            draft._nativeRecoveryId=id;
+            localStorage.setItem(legacyKey,JSON.stringify(drafts));
+          }
+          // Reuse the persisted ID on interruption; do not overwrite a newer
+          // native edit if the handoff already populated this queue.
+          if(!readPending()[id]){
+            const now=new Date().toISOString();
+            queuePending({id,title:source.Title,body:source.Body,pinned:isTrue(source.Pinned),locked:false,localUpdatedAt:now,createdAt:now});
+          }
+        }
+        delete drafts[oldId];localStorage.setItem(legacyKey,JSON.stringify(drafts));changed=true;
+      }
+      window.lexiTravelCleanupRetired?.();
+    }catch(_){/* Keep the original draft if any durable handoff step fails. */}
+    return changed;
+  }
   function pendingPayload(record){const clean={...record};delete clean._pendingToken;delete clean.pin;return clean}
   function clearPending(id,token=''){
     const p=readPending(),current=p[id];
@@ -346,6 +388,16 @@
     if(e.detail.active)start();
     else if(dirty)markDirty();
   });
+  window.lexiNotesRetryPendingWrites=()=>{
+    const recovered=recoverLegacyDrafts();
+    if(recovered&&initialized&&editMode.hidden){notes=mergePending(notes);saveCache();renderList()}
+    if(!localStorage.getItem(KEY_STORAGE)||!Object.keys(readPending()).length&&!Object.keys(readPendingDeletes()).length)return Promise.resolve();
+    return flushPending();
+  };
+  document.getElementById('saveKeyBtn')?.addEventListener('click',()=>setTimeout(()=>window.lexiNotesRetryPendingWrites(),0));
+  // Recover on launch even if Notes has not yet been opened. Clean launches
+  // have no pending payload and send no additional request.
+  void window.lexiNotesRetryPendingWrites();
   if(isVisible())start();
   window.addEventListener('online',()=>{if(initialized)load(false)});
   window.addEventListener('offline',()=>{if(initialized)updateSyncStatus()});

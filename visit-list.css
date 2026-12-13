@@ -89,11 +89,18 @@
 #visitView .visit-purpose{white-space:pre-wrap}
 #visitView .visit-source{color:var(--blue)}
 
-/* A place opens its details, never an inferred Maps URL. */
-#visitView .visit-record{cursor:pointer}
-#visitView .visit-place-name{display:block;width:100%;border:0;background:none;padding:0;color:var(--text);font:inherit;font-size:13px;font-weight:650;text-align:left;white-space:normal;overflow-wrap:anywhere;cursor:pointer}
-#visitView .visit-place-name::after{content:' ▸';color:var(--muted);font-size:10px}
-#visitView .visit-place-name[aria-expanded="true"]::after{content:' ▾'}
-#visitView .visit-record-details{display:grid;gap:3px;margin-top:3px;min-width:0;overflow-wrap:anywhere}
-#visitView .visit-record-details[hidden]{display:none!important}
+/* Plain, always-visible details; only explicit URLs are interactive. */
+#visitView .visit-record{cursor:default}
+#visitView .visit-place-name{display:block;color:var(--text);font-size:13px;font-weight:650;white-space:normal;overflow-wrap:anywhere}
+#visitView .visit-record-details{display:grid;gap:2px;margin-top:2px;min-width:0;overflow-wrap:anywhere}
 #visitView .visit-record-details a{overflow-wrap:anywhere}
+#visitView .visit-head:has(#visitAddBtn[hidden]){display:none}
+#visitView #visitAddBtn[hidden]{display:none!important}
+#visitView .visit-row-controls .visit-plan-select,#visitView .visit-row-controls .lexi-select-visit{box-sizing:border-box;height:25px;min-height:25px;padding-top:0;padding-bottom:0;line-height:1.15}
+#visitView .visit-row-controls .visit-action{min-height:22px;padding-top:1px;padding-bottom:1px}
+/* 16px native text prevents iOS focus zoom; visual scale is 13/16.
+   Bound the actual transformed rectangle to each compact field. */
+#visitView .visit-field{position:relative;display:block;min-width:0;height:28px;overflow:hidden}
+#visitView .visit-field-multi{height:48px}
+#visitView .visit-editor .visit-field input,#visitView .visit-editor .visit-field textarea{position:absolute;inset:0 auto auto 0;box-sizing:border-box;width:123.076923%;max-width:none;max-inline-size:none;height:123.076923%;min-height:0;min-width:0;transform:scale(.8125);transform-origin:top left;font-size:16px;line-height:1.3;padding:4px 7px;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+#visitView .visit-editor .visit-field textarea{resize:none}

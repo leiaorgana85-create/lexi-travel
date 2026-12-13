@@ -63,7 +63,7 @@ assert(![...win.document.querySelectorAll('.lexi-select-option')].some(option=>o
  assert(events.some(e=>e.Title==='Dropdown save fixture'&&e.Category==='Event'));assert(calls.some(c=>c.action==='eventupsert'));
 }
 click('.tab[data-view="countryView"]');await wait(150);
-assert(win.document.querySelector('#countryList').textContent.includes('Example'));
+assert(!win.document.querySelector('#countryList').textContent.includes('Example'),'Enabled zero-day country must be hidden');assert.equal([...win.document.querySelectorAll('#countryList .country-stay-row.empty')].filter(e=>e.textContent==='No stays recorded').length,2,'Both empty years display the empty state');
 const year=new Date().getUTCFullYear(), futureYear=year+1;
 const fixture=win.fixtureData();
 fixture.countries.push({Country:'Excluded',Code:'XX',Enabled:false});

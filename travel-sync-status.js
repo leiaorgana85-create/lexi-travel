@@ -29,5 +29,13 @@
   window.addEventListener('offline',update);window.addEventListener('pageshow',update);window.addEventListener('storage',update);
   document.addEventListener('visibilitychange',update);
   document.getElementById('saveKeyBtn')?.addEventListener('click',()=>setTimeout(update,0));
-  document.addEventListener('lexi-plan-change',update);update();
+  document.addEventListener('lexi-plan-change',update);
+  document.getElementById('refreshBtn')?.addEventListener('click',()=>{
+    const active=document.querySelector('.view.active')?.id;
+    if(active==='visitView')window.lexiVisitRefresh?.();
+    else if(active==='calendarView'){window.lexiCalendarRetryPendingWrites?.(true);if(typeof loadCalendarData==='function')void loadCalendarData();}
+    else if(active==='countryView'){if(typeof loadCountryRules==='function')void loadCountryRules();window.lexiPlanRefreshCurrent?.();window.lexiPlanRetryPendingWrites?.();}
+    // Notes retains its own refresh handler and in-flight/draft protections.
+  });
+  update();
 })();

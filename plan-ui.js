@@ -446,6 +446,7 @@
     return offlineRetryFlight;
   };
 
+  window.lexiPlanRefreshCurrent = () => refreshMonthFromSheets(monthKey(cursor),true);
   window.lexiPlanRefreshMonth = month => {
     const key = String(month || '').trim();
     if (!/^\d{4}-\d{2}$/.test(key)) return Promise.resolve(false);

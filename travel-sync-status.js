@@ -7,6 +7,16 @@
   const read=k=>{try{return JSON.parse(localStorage.getItem(k)||'{}')||{}}catch(_){return {}}};
   const nonempty=k=>Object.keys(read(k)).length>0;
   const fingerprint=k=>{let h=2166136261;for(const ch of k){h^=ch.charCodeAt(0);h=Math.imul(h,16777619)}return (h>>>0).toString(16)};
+  function legacyPending(){
+    try{
+      const raw=localStorage.getItem('lexiTravelOfflineChecksV1');
+      const queue=raw===null?{}:JSON.parse(raw);
+      if(!queue||typeof queue!=='object'||Array.isArray(queue)||Object.keys(queue).length)return true;
+      const d=localStorage.getItem('lexiTravelNoteDraftsV1');
+      const drafts=d===null?{}:JSON.parse(d);
+      return !drafts||typeof drafts!=='object'||Array.isArray(drafts)||Object.values(drafts).some(x=>!x||!x._syncedAt||x._localDeleted||Number(x.savedAt||0)>Number(x._syncedAt));
+    }catch(_){return true}
+  }
   function pending(){
     const account=fingerprint(key()),visit=read('lexiTravelVisitRecordsV2');
     return (visit.account===account&&Object.keys(visit.pending||{}).length>0)
@@ -14,7 +24,7 @@
       ||Object.values(read('lexiTravelEventDraftsV1')).some(d=>d&&typeof d==='object'&&(d._localDeleted||!d._syncedAt||Number(d.savedAt||0)>Number(d._syncedAt||0)))
       ||Object.values(read('lexiTravelMonthlyPlanV1')).some(rows=>Array.isArray(rows)&&rows.some(i=>i._dirty))
       ||nonempty('lexiTravelMonthlyPlanDeletedV1')||nonempty('lexiTravelDeleteRetryV1')
-      ||Object.values(read('lexiTravelOfflineChecksV1')).some(e=>e.account===account);
+      ||legacyPending();
   }
   function update(){
     const k=key();

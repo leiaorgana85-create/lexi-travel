@@ -19,7 +19,6 @@ win.fetch=async(input,init={})=>{const url=new URL(String(input));if(url.origin=
  if(a==='noteslist')data={ok:true,notes:[],deletedIds:[],pinConfigured:false};else if(a==='data')data={ok:true,events:structuredClone(events),locations:[],countries:[{Country:'Example',Code:'EX','Calendar Year Limit':160,Enabled:true}],dayOverrides:[],notes:p.get('includeNotes')==='0'?[]:structuredClone(notes)};
  else if(a.endsWith('capabilities'))data={ok:true,eventWrite:true,planWrite:true,noteWrite:true,noteOrder:true};
  else if(a==='planlist')data={ok:true,items:plan.filter(x=>!p.get('month')||x.Month===p.get('month'))};
- else if(a==='shoppinglist')data={ok:true,items:[{product:'Item',store:'Store',bought:false}]};
  else if(a==='visitrecordlist')data={ok:true,version:2,items:[{id:'visit-fixture-1234',place:'Place',area:'Area',visited:false,plannedDate:''}]};
  else if(a==='eventupsert'){events=events.filter(x=>x.ID!==p.get('id'));events.push({ID:p.get('id'),Date:p.get('date'),Title:p.get('title'),Time:p.get('time'),Category:p.get('category')});}
  else if(a==='eventdelete')events=events.filter(x=>x.ID!==p.get('id'));
@@ -64,7 +63,7 @@ assert(![...win.document.querySelectorAll('.lexi-select-option')].some(option=>o
  assert(events.some(e=>e.Title==='Dropdown save fixture'&&e.Category==='Event'));assert(calls.some(c=>c.action==='eventupsert'));
 }
 click('.tab[data-view="countryView"]');await wait(150);
-assert(win.document.querySelector('#countryList').textContent.includes('Example'));
+assert(!win.document.querySelector('#countryList').textContent.includes('Example'),'Enabled zero-day country must be hidden');assert.equal([...win.document.querySelectorAll('#countryList .country-stay-row.empty')].filter(e=>e.textContent==='No stays recorded').length,2,'Both empty years display the empty state');
 const year=new Date().getUTCFullYear(), futureYear=year+1;
 const fixture=win.fixtureData();
 fixture.countries.push({Country:'Excluded',Code:'XX',Enabled:false});

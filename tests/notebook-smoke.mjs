@@ -41,4 +41,27 @@ click('.check-toggle');await wait(500);assert(notes[0].Body.includes('[ ] Task')
 click('#backBtn');
 
 const card=[...win.document.querySelectorAll('.note-card')].find(e=>e.textContent.includes('Thyroid Labs'));assert(card);assert.equal(card.querySelector('.note-card-controls'),null);card.querySelector('button').click();await wait(100);assert.equal(win.document.querySelector('#linkedNoteView').hidden,false);assert.equal(win.document.querySelector('#linkedNoteBody table tr').children.length,5);assert.equal(win.document.querySelectorAll('#linkedNoteBody table').length,1);assert.equal(win.document.querySelector('#noteView').hidden,true);const beforeLinkedWrites=writes.length;await swipe(win.document.querySelector('#linkedNoteBody td'),80);assert(win.document.querySelector('#linkedNoteView').hidden);assert.equal(writes.length,beforeLinkedWrites);
-click('.note-main');await wait(100);click('.check-toggle');await wait(500);assert(notes[0].Body.includes('[x] Task'));click('#editBtn');const body=win.document.querySelector('#bodyInput');body.value='[x] Task\nNew text';body.dispatchEvent(new win.Event('input',{bubbles:true}));click('#saveBtn');await wait(500);assert(notes[0].Body.includes('New text'));click('#backBtn');click('.pin-card-btn');await wait(200);assert(notes[0].Pinned);assert.equal(win.document.querySelectorAll('#notesList .note-list-heading').length,0);assert(!writes.some(w=>w.id==='linked-thyroid-labs'));click('#newNoteBtn');await wait(100);const title=win.document.querySelector('#titleInput');title.value='New fixture';title.dispatchEvent(new win.Event('input',{bubbles:true}));click('#saveBtn');await wait(500);assert(notes.some(n=>/^travel-note-/.test(n.ID)&&n.Title==='New fixture'));assert.equal(errors.length,0,errors.join('\n'));await win.happyDOM.close();console.log('PASS native single-key Notes UI, checklist, edit, pin, protected linked projection');
+click('.note-main');await wait(100);click('.check-toggle');await wait(500);assert(notes[0].Body.includes('[x] Task'));click('#editBtn');const body=win.document.querySelector('#bodyInput');body.value='[x] Task\nNew text';body.dispatchEvent(new win.Event('input',{bubbles:true}));click('#saveBtn');await wait(500);assert(notes[0].Body.includes('New text'));click('#backBtn');click('.pin-card-btn');await wait(200);assert(notes[0].Pinned);assert.equal(win.document.querySelectorAll('#notesList .note-list-heading').length,0);assert(!writes.some(w=>w.id==='linked-thyroid-labs'));click('#newNoteBtn');await wait(100);const title=win.document.querySelector('#titleInput');title.value='New fixture';title.dispatchEvent(new win.Event('input',{bubbles:true}));click('#saveBtn');await wait(500);assert(notes.some(n=>/^travel-note-/.test(n.ID)&&n.Title==='New fixture'));assert.equal(errors.length,0,errors.join('\n'));
+// Recovery uses the native queue, preserves exact text and cannot duplicate
+// after a second run. Simulate a partially stored draft using the old cache.
+const originalTitle='Recovered fixture',originalBody='  Exact body\n- item\n';
+win.localStorage.setItem('lexiTravelNotesCacheV1',JSON.stringify([{ID:'old-fixture',Title:originalTitle,Body:'old'}]));
+win.localStorage.setItem('lexiTravelNoteDraftsV1',JSON.stringify({'old-fixture':{Body:originalBody,savedAt:2,_syncedAt:1}}));
+const beforeRecovery=notes.length;
+await win.lexiNotesRetryPendingWrites();assert.equal(notes.length,beforeRecovery+1);
+const recovered=notes.find(n=>n.Title===originalTitle);assert(recovered&&/^travel-note-/.test(recovered.ID));assert.equal(recovered.Body,originalBody);
+await win.lexiNotesRetryPendingWrites();assert.equal(notes.length,beforeRecovery+1);assert.equal(writes.filter(w=>w.action==='upsert'&&w.id===recovered.ID).length,1);
+assert.deepEqual(JSON.parse(win.localStorage.getItem('lexiTravelNoteDraftsV1')||'{}'),{});
+// A protected legacy draft must not be exposed as a new unlocked note.
+win.localStorage.setItem('lexiTravelProtectedNotesV1',JSON.stringify(['protected-fixture']));
+win.localStorage.setItem('lexiTravelNoteDraftsV1',JSON.stringify({'protected-fixture':{Title:'Protected fixture',Body:'Private fixture',savedAt:2,_syncedAt:1}}));
+await win.lexiNotesRetryPendingWrites();assert.equal(notes.length,beforeRecovery+1);assert(JSON.parse(win.localStorage.getItem('lexiTravelNoteDraftsV1'))['protected-fixture']);
+win.localStorage.removeItem('lexiTravelProtectedNotesV1');
+// A restart between recording the recovery ID and clearing the legacy source
+// must reuse the already durable native entry.
+const restartId='travel-note-fixture-restart';
+win.localStorage.setItem('lexiTravelNoteDraftsV1',JSON.stringify({'restart-fixture':{Title:'Restart fixture',Body:'Exact restart body',savedAt:2,_syncedAt:1,_nativeRecoveryId:restartId}}));
+win.localStorage.setItem('lexiNotesPendingUpsertsV1',JSON.stringify({[restartId]:{id:restartId,title:'Restart fixture',body:'Exact restart body',pinned:false,locked:false,_pendingToken:'fixture-token'}}));
+await win.lexiNotesRetryPendingWrites();await win.lexiNotesRetryPendingWrites();assert.equal(notes.filter(n=>n.ID===restartId).length,1);assert.equal(writes.filter(w=>w.action==='upsert'&&w.id===restartId).length,1);
+assert.deepEqual(JSON.parse(win.localStorage.getItem('lexiTravelNoteDraftsV1')||'{}'),{});
+await win.happyDOM.close();console.log('PASS native single-key Notes UI, checklist, edit, pin, protected linked projection');

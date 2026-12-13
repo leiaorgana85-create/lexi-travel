@@ -23,13 +23,19 @@
     if(state.horizontal)return;
     if(Math.abs(dx)>=6&&Math.abs(dx)>Math.abs(dy)*1.1)state.horizontal=true;
   }
+  function selected(target){
+    if(target?.matches('input,textarea')&&target.selectionStart!==target.selectionEnd)return true;
+    return Boolean(window.getSelection?.()?.toString());
+  }
   function start(view,back,e){
     gesture=null;blockClickUntil=0;
     if(view.hidden||e.touches.length!==1)return;
     const target=element(e.target);
-    if(!target||target.closest('input,textarea,select,dialog,[contenteditable="true"],.format-bar'))return;
+    if(!target||target.closest('select,dialog,[contenteditable="true"],.format-bar'))return;
+    const editing=view===noteView&&!editMode.hidden;
+    if(target.closest('input,textarea')&&!editing)return;
     const t=e.touches[0];
-    gesture={view,back,target,x:t.clientX,y:t.clientY,id:t.identifier,horizontal:false,
+    gesture={view,back,target,x:t.clientX,y:t.clientY,id:t.identifier,horizontal:false,editing,started:Date.now(),hadSelection:editing&&selected(target),
       checkbox:view===noteView?checkboxHit(target,t.clientX):null,
       tapEdit:view===noteView&&!readMode.hidden&&editMode.hidden&&noteContent.contains(target)&&!interactive(target)};
     view.dispatchEvent(new Event('lexi-note-touch-start'));
@@ -40,6 +46,7 @@
     if(e.touches.length!==1){gesture=null;return;}
     const t=e.touches[0];
     if(t.identifier!==s.id){gesture=null;return;}
+    if(s.editing)return; // Leave cursor positioning, selection and vertical scrolling native.
     classify(t.clientX-s.x,t.clientY-s.y,s);
     if(s.horizontal&&e.cancelable)e.preventDefault();
   }
@@ -49,6 +56,12 @@
     const t=Array.from(e.changedTouches).find(t=>t.identifier===s.id);
     if(!t)return;
     const dx=t.clientX-s.x,dy=t.clientY-s.y;
+    if(s.editing){
+      if(dx>=60&&Math.abs(dy)<dx/2&&Date.now()-s.started<=400&&!s.hadSelection&&!selected(s.target)){
+        if(e.cancelable)e.preventDefault();e.stopPropagation();blockClickUntil=Date.now()+350;s.back.click();
+      }
+      return;
+    }
     classify(dx,dy,s);
     const back=dx>=40&&dx>Math.abs(dy)*1.15;
     const tap=!s.horizontal&&Math.abs(dx)<12&&Math.abs(dy)<12;

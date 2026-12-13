@@ -14,9 +14,9 @@
   const normalize=i=>({id:String(i.id||''),place:String(i.place||''),purpose:String(i.purpose||''),source:String(i.source||''),visited:bool(i.visited),plannedDate:validDate(i.plannedDate)?i.plannedDate:''});
   function empty(){return {account:account(),items:[],pending:{},savedAt:0}}
   function read(){try{const v=JSON.parse(localStorage.getItem(CACHE_KEY)||'null');if(v&&v.account===account()&&Array.isArray(v.items)&&v.pending&&typeof v.pending==='object')return {...v,items:v.items.map(normalize),pending:Object.fromEntries(Object.entries(v.pending).map(([id,p])=>[id,{...p,item:normalize(p.item)}]))}}catch(_){}return empty()}
-  let state=read(),revision=0,loading=false,lastLoadedAt=0,renderedSignature='',flushFlight=null,editId='',visitedOpen=false;
+  let state=read(),revision=0,loading=false,lastLoadedAt=0,renderedSignature='',flushFlight=null,editId='',visitedOpen=false,editorOriginal=null,listScroll=null,revealedId='',touch=null,blockClickUntil=0;
   function persist(next){localStorage.setItem(CACHE_KEY,JSON.stringify(next));state=next;window.lexiTravelSyncStatus?.localSaved()}
-  function ensureAccount(){if(state.account!==account()){state=read();revision++;lastLoadedAt=0;renderedSignature='';editId='';if(editor)editor.hidden=true;if(add)add.hidden=false}}
+  function ensureAccount(){if(state.account!==account()){state=read();revision++;lastLoadedAt=0;renderedSignature='';closeEditor();revealedId='';}}
   function status(message){visitStatus.textContent=message;window.lexiTravelSyncStatus?.update()}
   function syncStatus(){const n=Object.keys(state.pending).length;status(n?(navigator.onLine===false?'Offline · '+n+' pending':'Saved on device · '+n+' pending'):(navigator.onLine===false?'Offline · saved list':'Synced'))}
   function showMessage(s){visitBody.innerHTML='';const el=document.createElement('div');el.className='shopping-message';el.textContent=s;visitBody.append(el)}
@@ -62,24 +62,31 @@
   function action(label,fn,cls='visit-action'){const b=el('button',cls,label);b.type='button';b.addEventListener('click',fn);return b}
   function openEditor(item=null,chooseDate=false){
     if(!editor||!form)return;
-    editId=item?.id||'';fields.forEach(k=>{input(k).value=item?.[k]||''});
-    editor.hidden=false;if(add)add.hidden=true;
+    if(!editor.hidden)return;
+    closeReveal();listScroll=captureScroll();editId=item?.id||'';editorOriginal=Object.fromEntries(fields.map(k=>[k,item?.[k]||'']));fields.forEach(k=>{input(k).value=editorOriginal[k]});
+    editor.hidden=false;visitBody.hidden=true;visitView.classList.add('visit-editor-open');if(add)add.hidden=true;
+    document.getElementById('visitEditorTitle').textContent=item?'Edit place':'New place';editor.scrollTop=0;
     const remove=document.getElementById('visitEditorDelete');if(remove)remove.hidden=!item;
     document.getElementById('visitEditorError').textContent='';
     if(chooseDate){input('plannedDate').focus();try{input('plannedDate').showPicker?.()}catch(_){/* Native date input remains usable. */}}
-    editor.scrollIntoView?.({block:'nearest'});
   }
-  function closeEditor(){if(editor)editor.hidden=true;if(add)add.hidden=false;editId=''}
-  function saveForm(event){
+  function captureScroll(){return {view:visitView.scrollTop,content:visitView.closest('.content')?.scrollTop||0,page:window.scrollY||0}}
+  function restoreScroll(pos){if(!pos)return;visitView.scrollTop=pos.view;const content=visitView.closest('.content');if(content)content.scrollTop=pos.content;window.scrollTo?.(0,pos.page)}
+  function closeEditor(){if(editor)editor.hidden=true;visitBody.hidden=false;visitView.classList.remove('visit-editor-open');if(add)add.hidden=false;editId='';editorOriginal=null;restoreScroll(listScroll);listScroll=null}
+  function closeReveal(){revealedId='';visitBody.querySelectorAll('.visit-row-shell.revealed').forEach(row=>row.classList.remove('revealed'))}
+  function reveal(id){closeReveal();revealedId=id;for(const row of visitBody.querySelectorAll('.visit-row-shell'))if(row.dataset.rowId===id)row.classList.add('revealed')}
+  function leaveEditor(){saveForm({preventDefault(){}},true)}
+  function saveForm(event,leaving=false){
     event.preventDefault();ensureAccount();const old=state.items.find(i=>i.id===editId),error=document.getElementById('visitEditorError');
     if(editId&&!old){error.textContent='This place no longer exists';return}
     const next={id:old?.id||id(),visited:old?.visited||false,...Object.fromEntries(fields.map(k=>[k,input(k).value.trim()]))};
-    if(!next.place){error.textContent='Place is required';input('place').focus();return}
+    if(!next.place){if(leaving){closeEditor();return}error.textContent='Place is required';input('place').focus();return}
     if(next.plannedDate&&!validDate(next.plannedDate)){error.textContent='Choose a valid date';return}
+    if(old&&fields.every(k=>next[k]===editorOriginal?.[k])){closeEditor();return}
     if(safeChange(next))closeEditor();else error.textContent='Could not save on device';
   }
-  function removeItem(item){if(item&&window.confirm('Delete '+item.place+'?')&&safeChange(item,true))closeEditor()}
-  if(form){form.addEventListener('submit',saveForm);document.getElementById('visitEditorCancel')?.addEventListener('click',closeEditor);document.getElementById('visitEditorDelete')?.addEventListener('click',()=>removeItem(state.items.find(i=>i.id===editId)));
+  function removeItem(item){if(!item)return;if(window.confirm('Delete '+item.place+'?')){const pos=captureScroll();if(safeChange(item,true)){if(!editor.hidden)closeEditor();else{closeReveal();restoreScroll(pos)}}}}
+  if(form){form.addEventListener('submit',saveForm);document.getElementById('visitEditorBack')?.addEventListener('click',leaveEditor);document.getElementById('visitEditorDelete')?.addEventListener('click',()=>removeItem(state.items.find(i=>i.id===editId)));
 
   }
   add?.addEventListener('click',()=>{ensureAccount();openEditor()});
@@ -91,7 +98,7 @@
     const cb=el('input','shopping-buy-check');cb.type='checkbox';cb.checked=item.visited;cb.setAttribute('aria-label','Mark '+item.place+' visited');
     cb.addEventListener('change',()=>{const old=state.items.find(i=>i.id===item.id);if(old)safeChange({...old,visited:cb.checked})});
     const content=el('div','shopping-item-content');
-    const name=el('span','shopping-item-name visit-place-name',item.place);
+    const name=action(item.place,()=>openEditor(state.items.find(i=>i.id===item.id)),'shopping-item-name visit-place-name');
     const details=el('div','visit-record-details');
     if(item.purpose)details.append(el('span','shopping-item-meta visit-purpose',item.purpose));
     if(item.source){if(/^https?:\/\//i.test(item.source)){const link=el('a','shopping-item-meta visit-source',item.source);link.href=item.source;link.target='_blank';link.rel='noopener noreferrer';details.append(link)}else details.append(el('span','shopping-item-meta',item.source))}
@@ -102,9 +109,28 @@
     if(choice==='dated')choices.splice(3,0,['dated',item.plannedDate]);
     choices.forEach(([value,label])=>{const opt=el('option','',label);opt.value=value;select.append(opt)});select.value=choice;
     select.addEventListener('change',()=>{const old=state.items.find(i=>i.id===item.id);if(!old)return;const value=select.value;if(value==='custom'){select.value=choice;window.lexiRefreshCompactSelect?.(select);openEditor(old,true);return}if(value==='dated')return;safeChange({...old,plannedDate:value==='today'?dateKey():value==='tomorrow'?dateKey(1):''})});
-    controls.append(select,action('Edit',()=>openEditor(state.items.find(i=>i.id===item.id))));
-    row.append(cb,content,controls);return row;
+    controls.append(select);
+    row.append(cb,content,controls);const shell=el('div','visit-row-shell');shell.dataset.rowId=item.id;const del=action('Delete',()=>removeItem(state.items.find(i=>i.id===item.id)),'visit-row-delete');del.setAttribute('aria-label','Delete '+item.place);shell.append(del,row);shell.classList.toggle('revealed',revealedId===item.id);return shell;
   }
+  function selected(target){return Boolean((target?.matches('input,textarea')&&target.selectionStart!==target.selectionEnd)||window.getSelection?.()?.toString())}
+  visitView.addEventListener('touchstart',e=>{
+    touch=null;blockClickUntil=0;if(e.touches.length!==1)return;
+    const target=e.target?.closest?e.target:e.target?.parentElement,t=e.touches[0];if(!target)return;
+    const editing=!editor.hidden,row=target.closest('.visit-row-shell');
+    if(!editing&&(!row||target.closest('select,input,a,.lexi-select-button,.visit-row-delete')))return;
+    if(editing&&target.closest('select,input[type=date]'))return;
+    touch={id:t.identifier,x:t.clientX,y:t.clientY,start:Date.now(),editing,rowId:row?.dataset.rowId,target,hadSelection:selected(target)};
+  },{passive:true,capture:true});
+  visitView.addEventListener('touchmove',e=>{if(e.touches.length!==1)touch=null},{passive:true,capture:true});
+  visitView.addEventListener('touchcancel',()=>{touch=null},{passive:true,capture:true});
+  visitView.addEventListener('touchend',e=>{
+    const s=touch;touch=null;if(!s)return;const t=Array.from(e.changedTouches).find(t=>t.identifier===s.id);if(!t)return;
+    const dx=t.clientX-s.x,dy=t.clientY-s.y;if(Math.abs(dx)<60||Math.abs(dy)>=Math.abs(dx)/2||Date.now()-s.start>400||s.hadSelection||selected(s.target))return;
+    if(s.editing&&dx>0&&!editor.hidden){if(e.cancelable)e.preventDefault();e.stopPropagation();blockClickUntil=Date.now()+350;leaveEditor()}
+    else if(!s.editing&&editor.hidden&&s.rowId){if(e.cancelable)e.preventDefault();e.stopPropagation();blockClickUntil=Date.now()+350;dx<0?reveal(s.rowId):closeReveal()}
+  },{passive:false,capture:true});
+  document.addEventListener('pointerdown',()=>{blockClickUntil=0},{passive:true,capture:true});
+  document.addEventListener('click',e=>{if(e.isTrusted&&Date.now()<blockClickUntil&&visitView.contains(e.target)){e.preventDefault();e.stopImmediatePropagation();return}if(revealedId&&!e.target.closest?.('.visit-row-delete'))closeReveal()},true);
   function render(){
     if(!visitView.classList.contains('active'))return;
     const today=dateKey(),signature=JSON.stringify([today,state.items]);

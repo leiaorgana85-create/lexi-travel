@@ -7,7 +7,7 @@ function fixture(saved=null){const w=new Window({url:'https://fixture.test/lexi-
 w.fetch=async(_,init)=>{const p=Object.fromEntries(new URLSearchParams(init.body));requests.push(p);if(!online||fail)throw Error('The data you entered violates validation in cell H173');let data={ok:true};if(p.action==='visitRecordList'){const items=[...server.values()].map(x=>({...x}));if(hold==='read')await new Promise(r=>release=r);data={ok:true,version:2,items}}else if(p.action==='visitRecordDelete'){server.delete(p.id)}else if(p.action==='visitRecordUpsert'){if(hold==='write')await new Promise(r=>release=r);server.set(p.id,{...p,visited:p.visited==='true'});}return new w.Response(JSON.stringify(data),{status:200})};
 w.eval(fs.readFileSync(root+'travel-sync-status.js','utf8'));w.eval("const KEY_STORAGE='lexiTravelApiKey',API_URL='https://fixture.test/api';\n"+source);return w}
 const $=(w,s)=>w.document.querySelector(s),click=(w,s)=>{$(w,s).click()},saved=w=>JSON.parse(w.localStorage.getItem(cache)),pending=w=>Object.keys(saved(w).pending).length;
-const edit=(w,id)=>click(w,'[data-id="'+id+'"] .visit-action'),submit=w=>$(w,'#visitForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+const edit=(w,id)=>click(w,'[data-id="'+id+'"] .visit-place-name'),submit=w=>$(w,'#visitForm').dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
 try{
  let w=fixture();await turn();assert.equal(saved(w).items.length,0);assert($(w,'#visitAddBtn'));assert.equal(requests.length,1);
  click(w,'.tab[data-view="visitView"]');await turn();assert.equal(requests.length,1,'fresh reopen coalesces');
@@ -20,11 +20,11 @@ try{
  assert.deepEqual([...w.document.querySelectorAll('[data-group=Upcoming] .shopping-item-name')].map(x=>x.textContent),['B tomorrow','C later']);
  edit(w,id);$(w,'[name=place]').value='A renamed';$(w,'[name=purpose]').value='Fixture notes';$(w,'[name=source]').value='https://example.com/fixture';submit(w);assert.equal(saved(w).items.find(x=>x.id===id).place,'A renamed');assert.equal(pending(w),4);
  const record=$(w,'[data-id="'+id+'"]');assert.equal(record.querySelector('.visit-record-details').hidden,false);
- assert.equal(record.querySelector('.shopping-item-name').tagName,'SPAN');assert(!record.querySelector('a[href*="google.com/maps"]'));
+ assert.equal(record.querySelector('.shopping-item-name').tagName,'BUTTON');assert(!record.querySelector('a[href*="google.com/maps"]'));
  assert(record.querySelector('.visit-record-details').textContent.includes('Fixture notes'));assert.equal(record.querySelector('.visit-source').getAttribute('href'),'https://example.com/fixture');
- record.querySelector('.visit-place-name').click();assert(!record.querySelector('.visit-record-details').hidden);
- assert(!$(w,'[name=area]')&&!$(w,'[name=price]'));assert.equal(w.document.querySelectorAll('#visitForm button').length,3);
- click(w,'#visitAddBtn');assert($(w,'#visitAddBtn').hidden);assert($(w,'#visitEditorDelete').hidden);click(w,'#visitEditorCancel');assert(!$(w,'#visitAddBtn').hidden);
+ record.querySelector('.visit-place-name').click();assert(!$(w,'#visitEditor').hidden);assert($(w,'#visitListBody').hidden);click(w,'#visitEditorBack');
+ assert(!$(w,'[name=area]')&&!$(w,'[name=price]'));assert.equal(w.document.querySelectorAll('#visitEditor button').length,3);
+ click(w,'#visitAddBtn');assert($(w,'#visitAddBtn').hidden);assert($(w,'#visitEditorDelete').hidden);click(w,'#visitEditorBack');assert(!$(w,'#visitAddBtn').hidden);
  const legacy=saved(w);legacy.items=legacy.items.map(i=>({...i,area:'obsolete',price:'obsolete'}));for(const p of Object.values(legacy.pending))p.item={...p.item,area:'obsolete',price:'obsolete'};const snapshot=JSON.stringify(legacy);let reopened=fixture(snapshot);assert($(reopened,'[data-group=Today]').textContent.includes('A renamed'),'offline cold relaunch');assert.equal(pending(reopened),4);
  const cb=$(reopened,'[data-id="'+id+'"] input[type=checkbox]');cb.checked=true;cb.dispatchEvent(new reopened.Event('change'));assert.equal($(reopened,'[data-group=Visited]').open,false);assert.equal(saved(reopened).items.find(x=>x.id===id).visited,true);
  edit(reopened,id);click(reopened,'#visitEditorDelete');assert(!saved(reopened).items.some(x=>x.id===id));assert.equal(pending(reopened),4);assert.equal(requests.length,1,'offline writes never touch network');

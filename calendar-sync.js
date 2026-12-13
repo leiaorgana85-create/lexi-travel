@@ -14,6 +14,7 @@
   const deletedIds = new Set();
   let writeCapability = null;
   let capabilityPromise = null;
+  let capabilityKey = '';
   let retryPromise = null;
   let backgroundRefreshPromise = null;
   let lastBackgroundRefreshAt = 0;
@@ -437,23 +438,26 @@
     });
   }
 
-  async function ensureWriteCapability(force = false) {
-    if (!force && writeCapability !== null) return writeCapability;
-    if (!force && capabilityPromise) return capabilityPromise;
-
-    capabilityPromise = (async () => {
-      try {
-        const data = await postWrite('eventCapabilities');
-        writeCapability = Boolean(data.eventWrite);
-      } catch (error) {
-        writeCapability = false;
-      } finally {
-        capabilityPromise = null;
+  async function ensureWriteCapability() {
+    const key=localStorage.getItem(KEY_STORAGE)||'';
+    if(!key)return false;
+    if(key!==capabilityKey){capabilityKey=key;writeCapability=null;capabilityPromise=null}
+    if(writeCapability===true)return true;
+    if(capabilityPromise)return capabilityPromise;
+    const request=(async()=>{
+      try{
+        const data=await postWrite('eventCapabilities');
+        const allowed=data.eventWrite===true;
+        if(capabilityKey===key&&localStorage.getItem(KEY_STORAGE)===key)writeCapability=allowed?true:null;
+        return allowed&&localStorage.getItem(KEY_STORAGE)===key;
+      }catch(error){
+        if(capabilityKey===key)writeCapability=null;
+        return false;
       }
-      return writeCapability;
     })();
-
-    return capabilityPromise;
+    capabilityPromise=request;
+    request.finally(()=>{if(capabilityPromise===request)capabilityPromise=null});
+    return request;
   }
 
   async function syncEventUpsert(id) {
@@ -496,6 +500,7 @@
       writeCache();
       syncStatus.textContent = 'Synced';
     } catch (error) {
+      writeCapability = null;
       syncStatus.textContent = 'Saved locally · sync failed';
     }
   }
@@ -522,6 +527,7 @@
       writeCache();
       syncStatus.textContent = 'Synced';
     } catch (error) {
+      writeCapability = null;
       syncStatus.textContent = 'Deleted locally · sync failed';
     }
   }

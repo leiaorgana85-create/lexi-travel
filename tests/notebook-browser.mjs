@@ -10,7 +10,7 @@ for(const [name,engine]of [['WebKit',webkit],['Chromium',chromium]]){
  browser=await engine.launch({headless:true});const context=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true});const page=await context.newPage();
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  const now=new Date().toISOString();const note={ID:'fixture-note',Title:'Fixture',Body:Array.from({length:90},(_,i)=>i%3===0?'[ ] Item '+i:i%3===1?'Ordinary line '+i:'https://example.com').join('\n'),Pinned:false,Locked:false,Archived:false,'Updated At':now,'Created At':now};
- await page.addInitScript(({note})=>{localStorage.setItem('lexiTravelApiKey','fixture');window.KEY_STORAGE='lexiTravelApiKey';window.API_URL='https://fixture.test/api';window.fetch=async(input,init={})=>{const u=new URL(String(input),location.href);const action=u.searchParams.get('action');return new Response(JSON.stringify(action==='data'?{ok:true,notes:[{ID:'thyroid-labs',Category:'read-only',Body:JSON.stringify({blocks:[{type:'schedule',columns:['A','B','C','D','E'],rows:[['1','2','3','4','5']]}]})}]}:{ok:true,notes:[note],deletedIds:[],pinConfigured:false}),{status:200,headers:{'Content-Type':'application/json'}})}} ,{note});
+ await page.addInitScript(({note})=>{localStorage.setItem('lexiTravelApiKey','fixture');window.KEY_STORAGE='lexiTravelApiKey';window.API_URL='https://fixture.test/api';window.fetch=async(input,init={})=>{const u=new URL(String(input),location.href);const action=u.searchParams.get('action')||new URLSearchParams(init.body||'').get('action');if(action==='visitRecordList')return new Response(JSON.stringify({ok:true,version:2,items:[{id:'visit-fixture-1234',place:'Fixture visit',purpose:'Fixture details',source:'https://example.com/fixture',visited:false,plannedDate:''}]}),{status:200,headers:{'Content-Type':'application/json'}});return new Response(JSON.stringify(action==='data'?{ok:true,notes:[{ID:'thyroid-labs',Category:'read-only',Body:JSON.stringify({blocks:[{type:'schedule',columns:['A','B','C','D','E'],rows:[['1','2','3','4','5']]}]})}]}:{ok:true,notes:[note],deletedIds:[],pinConfigured:false}),{status:200,headers:{'Content-Type':'application/json'}})}} ,{note});
  await page.goto(url);await page.evaluate(()=>{document.querySelector('#calendarView').classList.remove('active');document.querySelector('#notesView').classList.add('active')});await page.locator('#notesList .note-main').first().waitFor();
  const nav=()=>page.locator('.tabbar').boundingBox();
  const open=async()=>{await page.locator('#notesList .note-main').first().click();await page.locator('#readBody').waitFor({state:'visible'});};
@@ -37,14 +37,26 @@ for(const [name,engine]of [['WebKit',webkit],['Chromium',chromium]]){
  console.log('PASS '+name+' long/short Notes editor, 14px matching content, single bounded scroll area, no extra footer, fixed nav and save');
 
  await page.locator('#backBtn').click();await page.locator('#listView').waitFor({state:'visible',timeout:2000});await page.locator('#notesList .note-main').filter({hasText:'Thyroid Labs'}).click();await page.locator('#linkedNoteBody table').waitFor();assert.equal(await page.locator('#linkedNoteBody').evaluate(e=>getComputedStyle(e).fontSize),'13px');assert.equal(await page.locator('#linkedNoteBody td').first().evaluate(e=>getComputedStyle(e).fontSize),'12px');
- // Verify Visit's native date input remains within the form after selection.
+ // Shared header is identical on every tab; all three buttons stay aligned.
  await page.locator('#linkedBackBtn').click();
- await page.evaluate(()=>{document.querySelector('#notesView').classList.remove('active');document.querySelector('#visitView').classList.add('active');window.lexiTravelSyncStatus.contact(true)});
- await page.locator('#visitAddBtn').click();
+ const headers=[];
+ for(const tab of ['calendarView','countryView','notesView','visitView']){
+   await page.evaluate(tab=>{document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id===tab));window.lexiTravelSyncStatus.contact(true)},tab);
+   await page.waitForTimeout(30);
+   headers.push(await page.evaluate(()=>{const q=s=>document.querySelector(s),r=s=>{const b=q(s).getBoundingClientRect();return [b.x,b.y,b.width,b.height]};return ['#travelSyncStatus','#refreshBtn','#todayBtn','#settingsBtn'].map(r)}));
+ }
+ for(const h of headers){assert(h.every(r=>r[2]>0&&r[3]>0));for(const r of h.slice(1)){assert.equal(r[2],32);assert.equal(r[3],30);assert(Math.abs(r[1]-h[1][1])<1)}assert(h[0][0]<h[1][0]&&h[1][0]<h[2][0]&&h[2][0]<h[3][0]);}
+ for(const h of headers.slice(1))for(let i=0;i<4;i++)for(let j=0;j<4;j++)assert(Math.abs(h[i][j]-headers[0][i][j])<=1,name+' header changed between tabs '+JSON.stringify(headers));
+ assert.equal(await page.locator('#visitRefreshBtn').count(),0);
+ await page.locator('#refreshBtn').click();await page.locator('.visit-place-name').first().waitFor();
+ const row=page.locator('.visit-record').first();assert.equal(await row.locator('a[href*="google.com/maps"]').count(),0);assert.equal(await row.locator('.visit-record-details').isVisible(),false);
+ const beforeURL=page.url();await row.locator('.visit-place-name').click();assert.equal(page.url(),beforeURL);assert(await row.locator('.visit-record-details').isVisible());assert.equal(await row.locator('.visit-source').getAttribute('href'),'https://example.com/fixture');
+ await row.locator('.visit-action').click();await page.locator('#visitForm [name=place]').waitFor({state:'visible'});
+ assert.equal(await page.locator('#visitForm [name=place]').evaluate(e=>document.activeElement===e),false,'Edit must not autofocus');
  await page.locator('#visitForm [name=plannedDate]').fill('2026-12-13');
- const visitLayout=await page.evaluate(()=>{const q=s=>document.querySelector(s),rect=s=>q(s).getBoundingClientRect(),form=rect('#visitForm'),date=rect('#visitForm [name=plannedDate]'),head=rect('.visit-head'),add=rect('#visitAddBtn'),refresh=rect('#visitRefreshBtn');return {font:getComputedStyle(q('#visitForm [name=place]')).fontSize,contained:date.left>=form.left-1&&date.right<=form.right+1,right:add.left>=refresh.right-1&&Math.abs(add.right-head.right)<6,heading:!!q('#visitEditorTitle'),star:q('#visitForm label').textContent.includes('*'),sync:q('#travelSyncStatus').getBoundingClientRect().width>0&&q('#travelSyncStatus').closest('.topbar')!==null,duplicate:getComputedStyle(q('#visitStatus')).display!=='none'}});
- assert.equal(visitLayout.font,'13px');assert(visitLayout.contained,JSON.stringify(visitLayout));assert(visitLayout.right,JSON.stringify(visitLayout));assert(!visitLayout.heading&&!visitLayout.star);assert(visitLayout.sync&&!visitLayout.duplicate);
- console.log('PASS '+name+' Visit form: smaller fields, contained selected date, right-aligned Add, one header sync indicator');
+ const visitLayout=await page.evaluate(()=>{const q=s=>document.querySelector(s),rect=s=>q(s).getBoundingClientRect(),form=rect('#visitForm'),date=rect('#visitForm [name=plannedDate]'),head=rect('.visit-head'),add=rect('#visitAddBtn');return {font:getComputedStyle(q('#visitForm [name=place]')).fontSize,contained:date.left>=form.left-1&&date.right<=form.right+1,right:Math.abs(add.right-head.right)<6,heading:!!q('#visitEditorTitle'),star:q('#visitForm label').textContent.includes('*'),fields:[...q('#visitForm').querySelectorAll('input,textarea')].map(e=>e.name),sync:q('#travelSyncStatus').getBoundingClientRect().width>0&&q('#travelSyncStatus').closest('.topbar')!==null,duplicate:getComputedStyle(q('#visitStatus')).display!=='none'}});
+ assert.equal(visitLayout.font,'16px');assert(visitLayout.contained,JSON.stringify(visitLayout));assert(visitLayout.right,JSON.stringify(visitLayout));assert(!visitLayout.heading&&!visitLayout.star);assert.deepEqual(visitLayout.fields,['place','purpose','source','plannedDate']);assert(visitLayout.sync&&!visitLayout.duplicate);
+ console.log('PASS '+name+' compact Visit details, explicit link, no Edit autofocus, 16px native controls, shared aligned header on four tabs');
  assert.deepEqual(errors,[]);console.log('PASS '+name+' mobile viewport: fixed navigation, independent scrolling, compact ordinary notes, unchanged linked lab sizes, '+(name==='Chromium'?'native touch':'browser-dispatched touch')+' swipes');
  await browser.close();browser=null;
 }

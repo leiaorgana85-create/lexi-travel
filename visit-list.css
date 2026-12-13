@@ -74,7 +74,7 @@
 #visitView .visit-editor h3{font-size:13px;margin:0 0 5px}
 #visitView .visit-editor form{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:5px}
 #visitView .visit-editor label{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:2px;color:var(--muted);font-size:11px}
-#visitView .visit-editor input,#visitView .visit-editor textarea{box-sizing:border-box;display:block;width:100%;max-width:100%;min-width:0;min-height:30px;padding:4px 7px;border:1px solid var(--line);border-radius:7px;color:var(--text);background:var(--bg);font:inherit;font-size:13px}
+#visitView .visit-editor input,#visitView .visit-editor textarea{box-sizing:border-box;display:block;width:100%;max-width:100%;min-width:0;min-height:30px;padding:4px 7px;border:1px solid var(--line);border-radius:7px;color:var(--text);background:var(--bg);font:inherit;font-size:16px}
 #visitView .visit-editor input[type=date]{appearance:none;-webkit-appearance:none;min-inline-size:0;max-inline-size:100%;}
 #visitView .visit-editor input[type=date]::-webkit-date-and-time-value{text-align:left;min-width:0;max-width:100%;}
 #visitView .visit-date-shortcuts,#visitView .visit-editor-buttons{display:flex;gap:5px;justify-content:flex-end;flex-wrap:wrap}
@@ -88,3 +88,12 @@
 #visitView .visit-row-controls .visit-plan-select,#visitView .visit-row-controls .lexi-select-visit{width:93px;max-width:100%}
 #visitView .visit-purpose{white-space:pre-wrap}
 #visitView .visit-source{color:var(--blue)}
+
+/* A place opens its details, never an inferred Maps URL. */
+#visitView .visit-record{cursor:pointer}
+#visitView .visit-place-name{display:block;width:100%;border:0;background:none;padding:0;color:var(--text);font:inherit;font-size:13px;font-weight:650;text-align:left;white-space:normal;overflow-wrap:anywhere;cursor:pointer}
+#visitView .visit-place-name::after{content:' ▸';color:var(--muted);font-size:10px}
+#visitView .visit-place-name[aria-expanded="true"]::after{content:' ▾'}
+#visitView .visit-record-details{display:grid;gap:3px;margin-top:3px;min-width:0;overflow-wrap:anywhere}
+#visitView .visit-record-details[hidden]{display:none!important}
+#visitView .visit-record-details a{overflow-wrap:anywhere}

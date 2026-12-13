@@ -308,7 +308,7 @@
     searchTimer=setTimeout(async()=>{try{const d=await requestGet('search',{q,pin});(d.notes||[]).forEach(remote=>{remote={...remote,Title:cleanTitle(remote.Title)};const i=notes.findIndex(n=>String(n.ID)===String(remote.ID));if(i>=0)notes[i]={...notes[i],...remote};else notes.push(remote)});renderList()}catch(_){}},350);
   });
   clearSearchBtn.addEventListener('click',()=>{searchInput.value='';renderList();searchInput.focus()});
-  refreshBtn.addEventListener('click',()=>load(true));
+  refreshBtn.addEventListener('click',()=>{if(document.getElementById('notesView').classList.contains('active'))load(true)});
   newNoteBtn.addEventListener('click',createNote);
   backBtn.addEventListener('click',goBack);
   // A background list read must not replace the active touch target mid-gesture.

@@ -95,6 +95,8 @@ function storage(seed={}){let m=new Map(Object.entries(seed));return {getItem:k=
    getDisplayValues:()=>[[eventCells.value?.[0]||'']],
    setValues:rows=>{if(!eventCells.value)eventCells.appended++;eventCells.value=rows[0];},
    setNumberFormat:()=>{},
+   setNumberFormats:()=>{},
+   getNumberFormats:()=>[['@','','','@','@','@']],
    sort:()=>{}
   })
  };

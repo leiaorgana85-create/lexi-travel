@@ -8,7 +8,6 @@ function travelNotebookDispatch_(action,p,method) {
   const key=PropertiesService.getScriptProperties().getProperty('LEXI_API_KEY');
   if(!key||String(p.key||'')!==key)return {ok:false,error:'Unauthorized'};
   try{
-    travelNotebook_notesSheet_();
     if(p.id==='thyroid-labs'||p.id==='linked-thyroid-labs')return {ok:false,error:'Read-only projection'};
     if(method==='GET'||method==='POST'){
       if(action==='noteslist'){const state=travelNotebook_listState_();return {ok:true,notes:state.notes,deletedIds:state.deletedIds,pinConfigured:false};}
@@ -24,10 +23,10 @@ function travelNotebookDispatch_(action,p,method) {
     return {ok:false,error:'Unknown notebook action'};
   }catch(error){return {ok:false,error:error&&error.message?error.message:String(error)};}
 }
-function travelNotebook_notesSheet_() {
+function travelNotebook_notesSheet_(validate = true) {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TRAVEL_NOTEBOOK_SHEET);
   if (!sheet) throw new Error('Missing NOTES sheet');
-  travelNotebook_schema_(sheet);
+  if(validate) travelNotebook_schema_(sheet);
   return sheet;
 }
 function travelNotebook_schema_(sheet) {
@@ -87,12 +86,12 @@ function travelNotebook_displayObject_(row) {
   };
 }
 function travelNotebook_allRows_() {
-  const s=travelNotebook_notesSheet_(), last=s.getLastRow();
+  const s=travelNotebook_notesSheet_(false), c=travelNotebook_schema_(s), last=s.getLastRow();
   if(last<2) return [];
-  return s.getRange(2,1,last-1,travelNotebook_schema_(s).width).getValues();
+  return s.getRange(2,1,last-1,c.width).getValues();
 }
-function travelNotebook_findRow_(id) {
-  const s=travelNotebook_notesSheet_(), last=s.getLastRow(); if(last<2) return 0;
+function travelNotebook_findRow_(id,s=travelNotebook_notesSheet_(),last=s.getLastRow()) {
+  if(last<2) return 0;
   const ids=s.getRange(2,1,last-1,1).getDisplayValues();
   for(let i=0;i<ids.length;i++) if(String(ids[i][0])===String(id)) return i+2;
   return 0;
@@ -108,9 +107,9 @@ function travelNotebook_listState_() {
   };
 }
 function travelNotebook_getNote_(id) {
-  const row=travelNotebook_findRow_(id); if(!row) return {ok:false,error:'Note not found'};
+  const s=travelNotebook_notesSheet_(false), c=travelNotebook_schema_(s), row=travelNotebook_findRow_(id,s);
+  if(!row) return {ok:false,error:'Note not found'};
   travelNotebook_rememberId_(id);
-  const s=travelNotebook_notesSheet_(), c=travelNotebook_schema_(s);
   const raw=s.getRange(row,1,1,c.width).getValues()[0];
   const note=travelNotebook_displayObject_(raw); if(note.Archived) return {ok:false,error:'Note not found'};
   return {ok:true,note:note};
@@ -125,7 +124,7 @@ function travelNotebook_searchNotes_(q) {
 function travelNotebook_upsertNote_(p) {
   return travelNotebook_withWriteLock_(()=>{
     const id=String(p.id||'').trim(); if(!id) return {ok:false,error:'Missing note ID'};
-    const s=travelNotebook_notesSheet_(), c=travelNotebook_schema_(s), row=travelNotebook_findRow_(id), now=new Date();
+    const s=travelNotebook_notesSheet_(false), c=travelNotebook_schema_(s), last=s.getLastRow(), row=travelNotebook_findRow_(id,s,last), now=new Date();
     if(!row&&travelNotebook_wasSeenId_(id)) return {ok:false,error:'Note was permanently deleted'};
     if(!row&&!/^travel-note-[a-z0-9]+-[a-z0-9]+$/i.test(id)) return {ok:false,error:'Legacy note not in migrated source; saved draft requires review'};
     const existing=row?s.getRange(row,1,1,c.width).getValues()[0]:null;
@@ -137,21 +136,23 @@ function travelNotebook_upsertNote_(p) {
     values[3]=travelLiteralText_(String(p.title||'').trim()||'Untitled Note');
     values[4]=travelLiteralText_(String(p.body||''));
     values[5]=travelNotebook_bool_(p.pinned); if(c.legacy)values[6]=false; values[c.archived]=false; if(!values[c.order]) values[c.order]=9999;
-    const target=row||Math.max(2,s.getLastRow()+1);
-    if(target>s.getMaxRows())s.insertRowsAfter(s.getMaxRows(),1);
+    const target=row||Math.max(2,last+1);
+    if(!row&&target>s.getMaxRows())s.insertRowsAfter(s.getMaxRows(),1);
     travelSetFreeTextFormats_(s,target,[4,5]);
     s.getRange(target,1,1,values.length).setValues([values]);
     travelNotebook_rememberId_(id);
+    travelVerifyFreeTextFormats_(s,target,[4,5]);
     SpreadsheetApp.flush(); return {ok:true,id:id,updatedAt:now.toISOString(),locked:false};
   });
 }
 function travelNotebook_setPinned_(p) {
   return travelNotebook_withWriteLock_(()=>{
-    const row=travelNotebook_findRow_(p.id); if(!row) return {ok:false,error:'Note not found'};
+    const s=travelNotebook_notesSheet_(false), c=travelNotebook_schema_(s), row=travelNotebook_findRow_(p.id,s);
+    if(!row) return {ok:false,error:'Note not found'};
     travelNotebook_rememberId_(p.id);
-    const s=travelNotebook_notesSheet_(), c=travelNotebook_schema_(s);
-    if(c.legacy&&travelNotebook_bool_(s.getRange(row,7).getValue()))return {ok:false,error:'Legacy Locked migration incomplete'};
-    if(travelNotebook_bool_(s.getRange(row,c.archived+1).getValue())) return {ok:false,error:'Note not found'};
+    const flags=s.getRange(row,7,1,c.legacy?2:1).getValues()[0];
+    if(c.legacy&&travelNotebook_bool_(flags[0]))return {ok:false,error:'Legacy Locked migration incomplete'};
+    if(travelNotebook_bool_(flags[c.legacy?1:0])) return {ok:false,error:'Note not found'};
     const pinned=travelNotebook_bool_(p.pinned), now=new Date();
     s.getRange(row,6).setValue(pinned); s.getRange(row,3).setValue(now); SpreadsheetApp.flush();
     return {ok:true,id:String(p.id),pinned:pinned};
@@ -159,11 +160,12 @@ function travelNotebook_setPinned_(p) {
 }
 function travelNotebook_deleteNote_(p) {
   return travelNotebook_withWriteLock_(()=>{
-    const row=travelNotebook_findRow_(p.id); if(!row) return {ok:true,id:String(p.id),alreadyMissing:true};
+    const s=travelNotebook_notesSheet_(false), c=travelNotebook_schema_(s), row=travelNotebook_findRow_(p.id,s);
+    if(!row) return {ok:true,id:String(p.id),alreadyMissing:true};
     travelNotebook_rememberId_(p.id);
-    const s=travelNotebook_notesSheet_(), c=travelNotebook_schema_(s);
-    if(c.legacy&&travelNotebook_bool_(s.getRange(row,7).getValue()))return {ok:false,error:'Legacy Locked migration incomplete'};
-    if(travelNotebook_bool_(s.getRange(row,c.archived+1).getValue())) return {ok:true,id:String(p.id),archived:true,alreadyDeleted:true};
+    const flags=s.getRange(row,7,1,c.legacy?2:1).getValues()[0];
+    if(c.legacy&&travelNotebook_bool_(flags[0]))return {ok:false,error:'Legacy Locked migration incomplete'};
+    if(travelNotebook_bool_(flags[c.legacy?1:0])) return {ok:true,id:String(p.id),archived:true,alreadyDeleted:true};
     const now=new Date();
     s.getRange(row,c.archived+1).setValue(true); s.getRange(row,3).setValue(now); SpreadsheetApp.flush();
     return {ok:true,id:String(p.id),archived:true};

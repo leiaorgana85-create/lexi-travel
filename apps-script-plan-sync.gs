@@ -17,8 +17,7 @@ function planBool_(value) {
   return value === true || String(value || '').trim().toLowerCase() === 'true';
 }
 
-function planFindRow_(sheet, id) {
-  const lastRow = sheet.getLastRow();
+function planFindRow_(sheet, id, lastRow = sheet.getLastRow()) {
   if (lastRow < 2) return 0;
 
   const ids = sheet
@@ -107,23 +106,19 @@ function planUpsert_(p) {
     if (!text) return { ok: false, error: 'Missing plan item text' };
 
     const sheet = planItemsSheet_();
-    const row = planFindRow_(sheet, id);
+    const last=sheet.getLastRow();
+    const row = planFindRow_(sheet, id,last);
     const now = new Date();
 
     let sortOrder = requestedSortOrder > 0 ? requestedSortOrder : 9999;
 
-    if (row) {
-      const existing = sheet.getRange(row, 1, 1, 8).getValues()[0];
-      if (!(requestedSortOrder > 0)) {
-        sortOrder = Number(existing[5] || 9999);
-      }
-
+    if (row && !(requestedSortOrder > 0)) {
+      sortOrder = Number(sheet.getRange(row,6).getValue() || 9999);
     }
-    const targetRow = row || Math.max(2, sheet.getLastRow()+1);
-    if(targetRow>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),1);
-    sheet.getRange(targetRow, 2).setNumberFormat('@');
-    travelSetFreeTextFormats_(sheet,targetRow,[3]);
-    sheet.getRange(targetRow, 4).setNumberFormat('yyyy-mm-dd');
+    const targetRow = row || Math.max(2,last+1);
+    if(!row&&targetRow>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),1);
+    // One batched format write; Month remains text and Due Date remains native.
+    sheet.getRange(targetRow,2,1,3).setNumberFormats([['@','@','yyyy-mm-dd']]);
     sheet.getRange(targetRow,1,1,8).setValues([[
       travelLiteralText_(id),
       month,
@@ -135,7 +130,7 @@ function planUpsert_(p) {
       false
     ]]);
 
-    SpreadsheetApp.flush();
+    travelVerifyFreeTextFormats_(sheet,targetRow,[3]);
     return {
       ok: true,
       id: id,

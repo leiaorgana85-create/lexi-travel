@@ -36,21 +36,19 @@ function visitRecordId_(value){
   if(!/^visit-[a-z0-9-]{8,100}$/i.test(id))throw Error('Invalid visit ID');
   return id;
 }
-function visitRecordRows_(sheet){
-  const c=visitRecordSchema_(sheet);
+function visitRecordRows_(sheet,c=visitRecordSchema_(sheet)){
   const last=sheet.getLastRow();
   if(last<2)return [];
   const rows=sheet.getRange(2,1,last-1,c.width).getValues();
-  const seen=new Set(); let repaired=false;
+  const seen=new Set();
   for(let i=0;i<rows.length;i++){
     const row=rows[i],place=String(row[0]||'').trim();
     let id=String(row[c.id]||'').trim();
     if(!id&&place&&!noteBool_(row[c.deleted])){
-      id='visit-'+Utilities.getUuid();sheet.getRange(i+2,c.id+1).setValue(id);row[c.id]=id;repaired=true;
+      id='visit-'+Utilities.getUuid();sheet.getRange(i+2,c.id+1).setValue(id);row[c.id]=id;
     }
     if(id){visitRecordId_(id);if(seen.has(id))throw Error('Duplicate visit ID');seen.add(id);}
   }
-  if(repaired) travelRefreshFreeTextChecks_();
   return rows;
 }
 function visitRecordItem_(row,c){
@@ -58,7 +56,7 @@ function visitRecordItem_(row,c){
 }
 function visitRecordList_(){
   return travelWriteLock_(function(){
-    const sheet=visitSheet_(),c=visitRecordSchema_(sheet),rows=visitRecordRows_(sheet);
+    const sheet=visitSheet_(),c=visitRecordSchema_(sheet),rows=visitRecordRows_(sheet,c);
     return {ok:true,version:2,items:rows.filter(r=>String(r[0]||'').trim()&&r[c.id]&&!noteBool_(r[c.deleted])).map(r=>visitRecordItem_(r,c))};
   },false);
 }
@@ -72,29 +70,34 @@ function visitRecordUpsert_(p){
     const id=visitRecordId_(p.id),place=String(p.place||'').trim();
     if(!place)throw Error('Place required');
     const date=visitRecordDate_(p.plannedDate);
-    const sheet=visitSheet_(),c=visitRecordSchema_(sheet),rows=visitRecordRows_(sheet),i=rows.findIndex(r=>String(r[c.id])===id);
+    const sheet=visitSheet_(),c=visitRecordSchema_(sheet),rows=visitRecordRows_(sheet,c),i=rows.findIndex(r=>String(r[c.id])===id);
     if(i>=0&&noteBool_(rows[i][c.deleted]))throw Error('Visit was deleted');
     if(i<0&&String(p.create)!=='true')throw Error('Visit no longer exists');
     const values=Array(c.width).fill('');
     values[0]=visitRecordText_(place);values[c.purpose]=visitRecordText_(p.purpose);values[c.source]=visitRecordText_(p.source);values[c.visited]=noteBool_(p.visited);values[c.date]=date;values[c.id]=id;values[c.deleted]=false;
     if(c.area>=0)values[c.area]=p.area===undefined?travelLiteralText_(rows[i]?.[c.area]||''):visitRecordText_(p.area);
     if(c.price>=0)values[c.price]=p.price===undefined?travelLiteralText_(rows[i]?.[c.price]||''):visitRecordText_(p.price);
-    const target=i>=0?i+2:Math.max(2,sheet.getLastRow()+1);
-    if(target>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),1);
-    travelSetFreeTextFormats_(sheet,target,[c.place,c.purpose,c.source,c.area,c.price].filter(i=>i>=0).map(i=>i+1));
+    const target=i>=0?i+2:rows.length+2;
+    if(i<0&&target>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),1);
+    const textColumns=[c.place,c.purpose,c.source,c.area,c.price].filter(i=>i>=0).map(i=>i+1);
+    travelSetFreeTextFormats_(sheet,target,textColumns);
     sheet.getRange(target,c.date+1).setNumberFormat('@');
-    sheet.getRange(target,1,1,c.width).setValues([values]);SpreadsheetApp.flush();
+    sheet.getRange(target,1,1,c.width).setValues([values]);
+    travelVerifyFreeTextFormats_(sheet,target,textColumns);
     return {ok:true,id};
   });
 }
 function visitRecordDelete_(p){
   return travelWriteLock_(function(){
-    const id=visitRecordId_(p.id),sheet=visitSheet_(),c=visitRecordSchema_(sheet),rows=visitRecordRows_(sheet),i=rows.findIndex(r=>String(r[c.id])===id);
+    const id=visitRecordId_(p.id),sheet=visitSheet_(),c=visitRecordSchema_(sheet),rows=visitRecordRows_(sheet,c),i=rows.findIndex(r=>String(r[c.id])===id);
     if(i>=0)sheet.getRange(i+2,c.deleted+1).setValue(true);
     else{
       const target=Math.max(2,sheet.getLastRow()+1);
       if(target>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),1);
+      const textColumns=[c.place,c.purpose,c.source].map(i=>i+1);
+      travelSetFreeTextFormats_(sheet,target,textColumns);
       sheet.getRange(target,c.id+1,1,2).setValues([[id,true]]);
+      travelVerifyFreeTextFormats_(sheet,target,textColumns);
     }
     SpreadsheetApp.flush();return {ok:true,id,deleted:true};
   });

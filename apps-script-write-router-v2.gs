@@ -112,15 +112,14 @@ function noteBool_(value) {
   return value === true || String(value || '').trim().toLowerCase() === 'true';
 }
 
-function travelWriteLock_(fn, refresh = true) {
+function travelWriteLock_(fn, refresh = false) {
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
     return fn();
   } finally {
     try {
-      // Audit after the mutation (including a partially completed write), while
-      // holding the same lock. Do not turn a committed write into a retry.
+      // Full audit is opt-in for maintenance only, never a normal app request.
       if (refresh) travelRefreshFreeTextChecks_();
     } catch (error) {
       console.error('Free-text CHECKS refresh failed: ' + String(error.message || error));
@@ -188,8 +187,24 @@ function travelSetFreeTextFormats_(sheet, row, columns) {
 function travelSetEventTextFormats_(sheet,row) {
   travelSetFreeTextFormats_(sheet,row,[3,6,7,8]);
 }
-// Count columns (not cells) with at least one data-row format other than @.
-// Read formats only, including the unused grid; never read note contents.
+// Read back the format of only the written row, before sorting/moving it.
+// Never clear an existing failure or advance the full-scan timestamp here.
+function travelVerifyFreeTextFormats_(sheet,row,columns) {
+  try {
+    const first=Math.min(...columns), last=Math.max(...columns);
+    const formats=sheet.getRange(row,first,1,last-first+1).getNumberFormats()[0];
+    if(columns.some(c=>formats[c-first]!=='@')) throw Error('Written free-text format is not @');
+  } catch(error) {
+    // This is not a fresh full-scan count; retain the previous scan timestamp.
+    const checks=sheet.getParent().getSheetByName('CHECKS');
+    if(!checks) throw Error('Missing CHECKS sheet after write verification failure');
+    checks.getRange(14,2).setValue('ERROR');
+    SpreadsheetApp.flush();
+    throw Error('Free-text write format verification failed: '+sheet.getName());
+  }
+}
+// Count failing columns over populated rows only. Read just the monitored
+// contiguous groups, not unused grid rows or intervening unmonitored columns.
 function travelFreeTextFormatCount_(book = SpreadsheetApp.getActiveSpreadsheet()) {
   if (!book) throw Error('Missing spreadsheet for format checks');
   const specs=[['EVENTS',['Title','Details','Link','Status']],['PLAN_ITEMS',['Text']],['VISIT_LIST',['Place','Purpose','Source']],['NOTES',['Title','Body']]];
@@ -201,18 +216,21 @@ function travelFreeTextFormatCount_(book = SpreadsheetApp.getActiveSpreadsheet()
     const columns=fields.map(field=>{
       if(headers.filter(h=>h===field).length!==1) throw Error('Missing or duplicate free-text header: '+name+' '+field);
       return headers.indexOf(field)+1;
-    });
-    if(sheet.getMaxRows()>1) {
-      const first=Math.min(...columns), last=Math.max(...columns);
-      const formats=sheet.getRange(2,first,sheet.getMaxRows()-1,last-first+1).getNumberFormats();
-      for(const column of columns) if(formats.some(r=>r[column-first]!=='@')) count++;
+    }).sort((a,b)=>a-b);
+    const rows=sheet.getLastRow()-1;
+    if(rows<1)continue;
+    for(let i=0;i<columns.length;) {
+      const first=columns[i++];let last=first;
+      while(i<columns.length&&columns[i]===last+1)last=columns[i++];
+      const formats=sheet.getRange(2,first,rows,last-first+1).getNumberFormats();
+      for(let col=first;col<=last;col++)if(formats.some(r=>r[col-first]!=='@'))count++;
     }
   }
   return count;
 }
 // The displayed count is valid only while the scan is fresh. B14 stores the
 // actual count (or ERROR); B13 is the last successful scan time.
-const TRAVEL_FORMAT_CHECK_FORMULA_ = '=IF(IFERROR(AND(ISNUMBER(B13),NOW()-B13<=1.125),FALSE),B14,"STALE")';
+const TRAVEL_FORMAT_CHECK_FORMULA_ = '=IF(B14="ERROR","ERROR",IF(IFERROR(AND(ISNUMBER(B13),NOW()-B13<=1.125),FALSE),B14,"STALE"))';
 const TRAVEL_FORMAT_CHECK_BOOK_PROPERTY_ = 'LEXI_TRAVEL_FORMAT_CHECK_BOOK_ID';
 function travelRefreshFreeTextChecks_(book = SpreadsheetApp.getActiveSpreadsheet()) {
   if(!book) throw Error('Missing spreadsheet for format checks');
@@ -500,6 +518,7 @@ function calendarViewAppointmentOnEdit_(e) {
       ''
     ]]);
     events.getRange(targetRow, 2).setNumberFormat('yyyy-mm-dd');
+    travelVerifyFreeTextFormats_(events,targetRow,[3,6,7,8]);
 
     sortEventsByDate_();
 
@@ -558,7 +577,7 @@ function onEdit(e) {
       }
 
       // Notebook rows use their own schema; do not run the legacy note hook.
-    });
+    },['EVENTS','PLAN_ITEMS','VISIT_LIST','NOTES','FLIGHT_LEGS','AIRPORT_TZ'].includes(e.range.getSheet().getName()));
   } catch (error) {
     travelRecordError_('edit', error);
     throw error;

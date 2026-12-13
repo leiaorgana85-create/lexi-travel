@@ -50,11 +50,10 @@ function sortEventsByDate_() {
 
 // Public maintenance helper for a manual one-off sort if needed.
 function sortEventsByDate() {
-  return travelWriteLock_(sortEventsByDate_);
+  return travelWriteLock_(sortEventsByDate_,true);
 }
 
-function eventFindRow_(sheet, id) {
-  const lastRow = sheet.getLastRow();
+function eventFindRow_(sheet, id, lastRow = sheet.getLastRow()) {
 
   if (lastRow < 2) {
     return 0;
@@ -104,7 +103,8 @@ function eventUpsert_(p) {
 
   return travelWriteLock_(function () {
     const sheet = eventsSheet_();
-    const row = eventFindRow_(sheet, id);
+    const last=sheet.getLastRow();
+    const row = eventFindRow_(sheet, id,last);
     const values = [
       travelLiteralText_(id),
       dateSerial,
@@ -116,13 +116,12 @@ function eventUpsert_(p) {
       travelLiteralText_(status)
     ];
 
-    const targetRow = row || Math.max(2,sheet.getLastRow()+1);
-    if(targetRow>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),1);
-    travelSetEventTextFormats_(sheet,targetRow);
+    const targetRow = row || Math.max(2,last+1);
+    if(!row&&targetRow>sheet.getMaxRows())sheet.insertRowsAfter(sheet.getMaxRows(),1);
+    sheet.getRange(targetRow,2,1,2).setNumberFormats([['yyyy-mm-dd','@']]);
+    sheet.getRange(targetRow,6,1,3).setNumberFormat('@');
     sheet.getRange(targetRow, 1, 1, 8).setValues([values]);
-    sheet.getRange(targetRow, 2).setNumberFormat('yyyy-mm-dd');
-
-    SpreadsheetApp.flush();
+    travelVerifyFreeTextFormats_(sheet,targetRow,[3,6,7,8]);
     sortEventsByDate_();
     SpreadsheetApp.flush();
 

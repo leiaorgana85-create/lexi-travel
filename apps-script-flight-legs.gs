@@ -316,6 +316,7 @@ function flightCreateEvent_(eventId, leg) {
     '',
     ''
   ]]);
+  travelVerifyFreeTextFormats_(sheet,eventRow,[3,6,7,8]);
   return eventRow;
 }
 
@@ -380,7 +381,10 @@ function flightEnsureEventLinkForRow_(sheet, rowNumber) {
     const titleCell = eventsSheet_().getRange(eventRow, 3);
     const currentTitle = String(titleCell.getDisplayValue() || '').trim();
     const nextAutoTitle = (existingRows.length ? existingRows[0].from : leg.from) + '→' + leg.to;
-    if (!currentTitle || currentTitle === priorAutoTitle) titleCell.setNumberFormat('@').setValue(travelLiteralText_(nextAutoTitle));
+    if (!currentTitle || currentTitle === priorAutoTitle) {
+      titleCell.setNumberFormat('@').setValue(travelLiteralText_(nextAutoTitle));
+      travelVerifyFreeTextFormats_(eventsSheet_(),eventRow,[3]);
+    }
   }
 
   return eventId;
@@ -522,6 +526,7 @@ function flightRebuildEventCore_(eventId) {
       travelLiteralText_(travelTime),
       travelLiteralText_(flightPlan)
     ]]);
+    travelVerifyFreeTextFormats_(eventSheet,eventRow,[3,6,7,8]);
   } else {
     // Backward-compatible output while the older 13-column sheet is still present.
     eventSheet.getRange(eventRow, 2).setValue(firstDepartDateValue);
@@ -543,7 +548,7 @@ function rebuildAllFlightCalculations_() {
 }
 
 function rebuildAllFlightCalculations() {
-  return travelWriteLock_(rebuildAllFlightCalculations_);
+  return travelWriteLock_(rebuildAllFlightCalculations_,true);
 }
 
 function flightLegsOnEdit_(e) {

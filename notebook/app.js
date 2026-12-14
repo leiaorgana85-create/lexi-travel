@@ -165,13 +165,6 @@
   function setToolbarMode(mode){const editing=mode==='edit';editBtn.hidden=editing;emailBtn.hidden=editing;shareBtn.hidden=editing;deleteBtn.hidden=editing;saveBtn.hidden=!editing}
   function showToast(message,error=false){clearTimeout(toastTimer);toast.textContent=message;toast.classList.toggle('error',error);toast.hidden=false;toastTimer=setTimeout(()=>{toast.hidden=true},2200)}
 
-  async function requestGet(action,params={}){
-    if(!apiReady()) throw new Error('Backend not deployed yet');
-    const key=localStorage.getItem(KEY_STORAGE);if(!key)throw new Error('Not connected');
-    const url=new URL(API_URL);url.searchParams.set('key',key);url.searchParams.set('action','notes'+action);url.searchParams.set('_',String(Date.now()));
-    Object.entries(params).forEach(([k,v])=>{if(v!==undefined&&v!==null&&v!=='')url.searchParams.set(k,String(v))});
-    const r=await window.lexiNotebookFetch(url.toString(),{cache:'no-store',redirect:'follow'});if(!r.ok)throw new Error(`HTTP ${r.status}`);const d=await r.json();if(!d.ok)throw new Error(d.error||'Request failed');return d;
-  }
   async function requestPost(action,params={}){
     if(!apiReady()) throw new Error('Backend not deployed yet');
     const key=localStorage.getItem(KEY_STORAGE);if(!key)throw new Error('Not connected');
@@ -301,7 +294,7 @@
     const startedRevision=interactionRevision;
     if(show)setSyncStatus('Refreshing…');
     try{
-      const d=await requestGet('list');
+      const d=await requestPost('list');
       if(interactionRevision!==startedRevision||!editMode.hidden){updateSyncStatus();await flushPending();return}
       notes=mergePending(Array.isArray(d.notes)?d.notes:[]);saveCache();restoreLastView();updateSyncStatus();await flushPending();
     }catch(e){

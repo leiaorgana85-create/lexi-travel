@@ -47,8 +47,8 @@
     const seq=++requestId;view.hidden=false;body.textContent='Loading linked data…';
     try{
       const key=localStorage.getItem('lexiTravelApiKey');if(!key)throw Error('Connect Lexi Travel in Settings first.');
-      const url=new URL(API);url.searchParams.set('key',key);url.searchParams.set('action','data');url.searchParams.set('includeNotes','1');url.searchParams.set('_',String(Date.now()));
-      const response=await fetch(url.toString(),{cache:'no-store',redirect:'follow'});if(!response.ok)throw Error('Linked source unavailable');
+      const params=new URLSearchParams({key,action:'data',includeNotes:'1'});
+      const response=await fetch(API,{method:'POST',body:params,cache:'no-store',redirect:'follow'});if(!response.ok)throw Error('Linked source unavailable');
       const data=await response.json();if(!data.ok)throw Error('Linked source unavailable');
       const note=(data.notes||[]).find(n=>String(n.ID)==='thyroid-labs'&&/\bread[- ]?only\b/i.test(String(n.Category||'')));
       if(!note)throw Error('Linked source unavailable');

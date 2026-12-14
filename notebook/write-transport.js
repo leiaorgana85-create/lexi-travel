@@ -23,12 +23,8 @@
   }
 
   async function getJson(params) {
-    const url = new URL(API_URL);
-    Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== null && value !== '') url.searchParams.set(key, key==='action'?'notes'+String(value):String(value));
-    });
-    url.searchParams.set('_', String(Date.now()));
-    const response = await nativeFetch(url, { cache: 'no-store', redirect: 'follow' });
+    const body = new URLSearchParams({ ...params, action: 'notes' + params.action });
+    const response = await nativeFetch(API_URL, { method: 'POST', body, cache: 'no-store', redirect: 'follow' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
     if (!data.ok) throw new Error(data.error || 'Verification failed');
@@ -103,7 +99,7 @@
       const verified = await verifyWrite(params, 3);
       return jsonResponse(verified);
     } catch (_) {
-      // Not visible yet: one simple no-CORS retry, then verify via GET.
+      // Not visible yet: one simple no-CORS retry, then verify via a read.
     }
 
     try {

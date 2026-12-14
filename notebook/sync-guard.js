@@ -107,9 +107,9 @@
     });
   }
 
-  async function filteredRead(input, init, url) {
-    const action = String(url.searchParams.get('action') || '').toLowerCase().replace(/^notes/,'');
-    const id = url.searchParams.get('id') || '';
+  async function filteredRead(input, init, params) {
+    const action = String(params.get('action') || '').toLowerCase().replace(/^notes/,'');
+    const id = params.get('id') || '';
     if (action === 'get' && isDeleted(id)) return jsonResponse({ ok: false, error: 'Note not found' });
 
     const knownAtStart = readKnownServerIds();
@@ -184,9 +184,11 @@
     catch (_) { return downstreamFetch(input, init); }
     if (parsed.href.split('?')[0] !== API_URL) return downstreamFetch(input, init);
 
-    if (method === 'GET') return filteredRead(input, init, parsed);
+    if (method === 'GET') return filteredRead(input, init, parsed.searchParams);
     if (method !== 'POST') return downstreamFetch(input, init);
 
-    return guardedPost(input, init, bodyParams(init));
+    const params = bodyParams(init);
+    if (/^notes(?:list|get|search|ping)$/i.test(params.get('action'))) return filteredRead(input, init, params);
+    return guardedPost(input, init, params);
   };
 })();

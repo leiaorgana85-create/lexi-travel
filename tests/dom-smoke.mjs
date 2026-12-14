@@ -18,7 +18,10 @@ win.localStorage.setItem('lexiTravelApiKey','fixture');
 // before any startup fetch, promise continuation or timer can run.
 win.localStorage.setItem('lexiTravelCountryRulesCacheV1',JSON.stringify({savedAt:Date.now(),countries:[{Country:'Example',Code:'EX','Calendar Year Limit':160,Enabled:true}]}));
 win.fetch=async(input,init={})=>{const url=new URL(String(input));if(url.origin==='https://fixture.test')return new win.Response(fs.readFileSync(htmlRoot+'index.html','utf8'));
- const p=(init.method||'GET')==='POST'?new URLSearchParams(String(init.body)):url.searchParams;const a=(p.get('action')||'data').toLowerCase();calls.push({action:a,month:p.get('month'),includeNotes:p.get('includeNotes')});let data={ok:true};
+ if(init.method!=='POST'||url.search||url.hash)errors.push('Expected a clean POST endpoint');
+ const p=new URLSearchParams(String(init.body));
+ if(p.get('key')!=='fixture')errors.push('Missing form credential');
+ const a=(p.get('action')||'data').toLowerCase();calls.push({action:a,month:p.get('month'),includeNotes:p.get('includeNotes')});let data={ok:true};
  if(a==='noteslist')data={ok:true,notes:[],deletedIds:[],pinConfigured:false};else if(a==='data')data={ok:true,events:structuredClone(events),locations:[],countries:[{Country:'Example',Code:'EX','Calendar Year Limit':160,Enabled:true}],dayOverrides:[],notes:p.get('includeNotes')==='0'?[]:structuredClone(notes)};
  else if(a.endsWith('capabilities'))data={ok:true,eventWrite:true,planWrite:true,noteWrite:true,noteOrder:true};
  else if(a==='planlist')data={ok:true,items:plan.filter(x=>!p.get('month')||x.Month===p.get('month'))};

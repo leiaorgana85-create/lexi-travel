@@ -230,14 +230,15 @@
   }
 
   async function regularTravelFetch(input, init, action, id, wantsNotes) {
-    let requestInput = input;
-    if (requestMethod(input, init) === 'GET' && String(action || 'data').toLowerCase() === 'data') {
-      const url = new URL(requestUrl(input), window.location.href);
-      url.searchParams.set('includeNotes', wantsNotes ? '1' : '0');
-      requestInput = url.toString();
+    if (String(action).toLowerCase() === 'data') {
+      const body = requestParams(input, init);
+      body.set('action', 'data');
+      body.set('includeNotes', wantsNotes ? '1' : '0');
+      input = API_URL;
+      init = { ...init, method: 'POST', body };
     }
 
-    let response = await nativeFetch(requestInput, init);
+    let response = await nativeFetch(input, init);
 
     const supersededDelete = UPSERT_SUPERSEDES[String(action || '').toLowerCase()];
     if (supersededDelete && id && response.ok) {
@@ -267,7 +268,7 @@
     const params = requestParams(input, init);
     const action = String(params.get('action') || (method === 'GET' ? 'data' : '')).trim();
     const id = String(params.get('id') || '').trim();
-    const wantsNotes = (notesRequested || params.get('includeNotes') === '1') && method === 'GET' && action.toLowerCase() === 'data';
+    const wantsNotes = (notesRequested || params.get('includeNotes') === '1') && action.toLowerCase() === 'data';
 
     const run = async () => {
       if (method === 'POST' && DELETE_ACTIONS.has(action.toLowerCase()) && id) {

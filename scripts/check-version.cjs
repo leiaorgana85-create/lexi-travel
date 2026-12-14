@@ -12,7 +12,7 @@ assert(html.includes('data-version="'+release.version+'"'),'Visible version mism
 assert(worker.includes('// App version: '+release.version),'Worker version mismatch');
 const files=[[release.html,release.url],[release.worker,new URL('sw.js',release.url).href]];
 if(release.repository.endsWith('/lexi-travel')){
-  for(const path of ['visit-list.js','visit-list.css','travel-sync-status.js','offline.js','calendar-sync.js','plan-ui.js','travel-api-transport.js'])files.push([path,new URL(path,release.url).href]);
+  for(const path of ['app.js','visit-list.js','visit-list.css','travel-sync-status.js','offline.js','calendar-sync.js','plan-ui.js','travel-api-transport.js'])files.push([path,new URL(path,release.url).href]);
   for(const match of html.matchAll(/(?:src|href)="(notebook\/[^"?]+\.(?:js|css)|notebook-host\.(?:js|css))\?[^"]+"/g)){const path=match[1];files.push([path,new URL(path,release.url).href]);}
 }
 if(release.repository.endsWith('/lexi-travel')&&fs.existsSync('notes-app/index.html'))for(const path of ['notes-app/index.html','notes-app/sw.js'])files.push([path,new URL(path,release.url).href]);

@@ -4,7 +4,12 @@
 // FlightLegs.gs (structured flight calculations), and FlightHardening.gs
 // (linked-trip validation / safe row clearing) to exist in the same project.
 
+function doGet() {
+  return json_({ ok: false, error: 'POST required' });
+}
+
 function doPost(e) {
+  if (e && e.queryString) return json_({ ok: false, error: 'Use POST body only' });
   try {
     const savedKey = PropertiesService
       .getScriptProperties()
@@ -20,7 +25,7 @@ function doPost(e) {
       .trim()
       .toLowerCase();
 
-    if (action === 'ping' || action === 'data') return doGet(e);
+    if (action === 'ping' || action === 'data') return travelRead_(e);
 
     if (/^notes(?:list|get|search|ping|upsert|pin|delete)$/.test(action)) {
       return json_(travelNotebookDispatch_(action, e.parameter || {}, 'POST'));

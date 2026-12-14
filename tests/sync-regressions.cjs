@@ -113,5 +113,25 @@ function storage(seed={}){let m=new Map(Object.entries(seed));return {getItem:k=
  assert.equal(eventCells.appended,1);
  assert.equal(eventCtx.eventUpsert_({...fixture,date:'2026-02-30'}).ok,false);
  out.push({test:'event-upsert-persists-native-date-and-rejects-invalid-date',passed:true});
+ // An ambiguous Notes write must be checked by a credential-free URL without another create.
+ {
+  const api=src('app.js').match(/const API_URL = '([^']+)'/)[1];
+  const key='fixture +&?=', seen=[], id='fixture-note';
+  const window={fetch:async(input,init)=>{
+   const body=new URLSearchParams(init.body), action=body.get('action');
+   seen.push([String(input)===api,init.method,body.get('key')===key,action]);
+   if(action==='notesupsert')throw Error('Lost write response');
+   const note={ID:id,Title:'Example',Body:'Body'};
+   return Response.json(action==='notesget'?{ok:true,note}:{ok:true,notes:[note],deletedIds:[id]});
+  }};
+  const context=vm.createContext({window,URL,URLSearchParams,Response,localStorage:storage({}),location:{href:api},setTimeout});
+  for(const file of ['notebook/write-transport.js','notebook/sync-guard.js'])vm.runInContext(src(file),context);
+  const post=async(action,fields={})=>(await window.lexiNotebookFetch(api,{method:'POST',body:new URLSearchParams({key,action,...fields})})).json();
+  assert.equal((await post('notesupsert',{id,title:'Example',body:'Body'})).ok,true);
+  assert.equal((await post('noteslist')).notes.length,0);
+  assert.equal((await post('notesget',{id})).ok,false);
+  assert.deepStrictEqual(seen,['notesupsert','notesget','noteslist'].map(a=>[true,'POST',true,a]));
+  out.push({test:'notes-post-verification-and-deletion-filter',passed:true});
+ }
  console.log(JSON.stringify({passed:out.length,cases:out},null,2));
 })().catch(e=>{console.error(e);process.exit(1)});

@@ -11,7 +11,9 @@
   const checkWrites=new Map();
   async function boundedFetch(input,init={},action=''){
     const controller=typeof AbortController==='function'?new AbortController():null;
-    const timeout=init.method==='POST'?25000:15000;
+    // Changing read credentials to form fields must not extend read deadlines.
+    const shortRead=/^(data|ping|noteslist|notesget|notessearch|notesping)$/.test(action);
+    const timeout=init.method==='POST'&&!shortRead?25000:15000;
     let timer;
     const abort=()=>controller?.abort();
     if(init.signal?.aborted)abort();
@@ -134,7 +136,7 @@
       return sendCheck(p,record,input,init);
     }
     if(navigator.onLine===false)throw new Error('Offline · changes saved on this device will retry online');
-    return boundedFetch(input,init);
+    return boundedFetch(input,init,action);
   };
   function retry(){
     if(flight||navigator.onLine===false)return flight||Promise.resolve();

@@ -97,13 +97,10 @@ nextMonthBtn.addEventListener('click', () => {
 closeDayBtn.addEventListener('click', () => dayDialog.close());
 
 async function fetchApi(key, action = 'data') {
-  const url = new URL(API_URL);
-  url.searchParams.set('key', key);
-  url.searchParams.set('action', action);
-  url.searchParams.set('_', Date.now().toString());
-
-  const response = await fetch(url.toString(), {
-    method: 'GET',
+  const body = new URLSearchParams({ key, action });
+  const response = await fetch(API_URL, {
+    method: 'POST',
+    body,
     cache: 'no-store',
     redirect: 'follow'
   });

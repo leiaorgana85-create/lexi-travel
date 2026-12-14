@@ -26,16 +26,18 @@ function testRouters(source){
  const {ctx}=fixture(source);const get=p=>ctx.doGet({parameter:p}),post=p=>ctx.doPost({parameter:p}),key='fixture-key';
  ctx.readTable_=name=>{assert.notEqual(name,'NOTES');return [{fixture:name}]};ctx.travelThyroidProjection_=()=>({ID:'fixture-linked',Category:'read-only'});
  if(typeof ctx.json_!=='function')ctx.json_=d=>JSON.parse(JSON.stringify(d));
- if(typeof ctx.doGet!=='function')ctx.doGet=e=>{const p=e.parameter;if(p.key!==key)return {ok:false};if(p.action==='ping')return {ok:true};if(p.action==='data')return {ok:true,notes:p.includeNotes==='0'?[]:[{ID:'fixture-linked',Category:'read-only'}]};return ctx.travelNotebookDispatch_(p.action,p,'GET')};
+ if(typeof ctx.travelRead_!=='function')ctx.travelRead_=e=>{const p=e.parameter;if(p.key!==key)return {ok:false};if(p.action==='ping')return {ok:true};if(p.action==='data')return {ok:true,notes:p.includeNotes==='0'?[]:[{ID:'fixture-linked',Category:'read-only'}]};return ctx.travelNotebookDispatch_(p.action,p,'GET')};
  for(const action of ['ping','data','noteslist','notesget','notessearch','notesping']){
    const args={action,key,id:'note-old-1',q:'private fixture',includeNotes:'0'};
-   assert.equal(get({...args,key:'wrong'}).ok,false);assert.equal(post({...args,key:'wrong'}).ok,false);assert.equal(get(args).ok,true,action);assert.equal(post(args).ok,true,action);if(action!=='ping'&&action!=='data')assert.deepEqual(JSON.parse(JSON.stringify(post(args))),JSON.parse(JSON.stringify(get(args))),action+' old GET parity');
+   assert.equal(get({...args,key:'wrong'}).ok,false);assert.equal(post({...args,key:'wrong'}).ok,false);assert.equal(get(args).error,'POST required',action);
+   assert.equal(ctx.doPost({parameter:args,queryString:'key=fixture-key'}).error,'Use POST body only');
+   assert.equal(post(args).ok,true,action);if(action!=='ping'&&action!=='data')assert.deepEqual(JSON.parse(JSON.stringify(post(args))),JSON.parse(JSON.stringify(ctx.travelRead_({parameter:args}))),action+' private read parity');
  }
  assert.equal(post({action:'data',key,includeNotes:'0'}).notes.length,0);assert.equal(post({action:'data',key,includeNotes:'1'}).notes.length,1);
  for(const action of ['eventcapabilities','plancapabilities','planlist','visitcapabilities','visitrecordlist'])assert.equal(post({action,key}).ok,true,action);
  for(const action of ['shoppingcapabilities','shoppinglist','shoppingsetbought','shoppingupsert','shoppingdelete','visitlist','visitsetvisited','notessetpin','noteslock','noteupsert','notepin','noteorder','notedelete','notecapabilities'])assert.equal(post({action,key}).ok,false,action);
  assert.equal(get({action:'notesdelete',key,id:'note-old-1'}).ok,false);assert.equal(post({action:'notesdelete',key:'wrong',id:'note-old-1'}).ok,false);
- console.log('PASS read POST/old GET parity, projection isolation, unauthorized read/write and retired routes');
+ console.log('PASS POST reads, GET and URL credential refusal, private read parity, projection isolation, unauthorized read/write and retired routes');
 }
 function testNotebook(source=publicSource()){
  for(const legacy of [true,false]){

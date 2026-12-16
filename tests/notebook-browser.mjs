@@ -37,9 +37,14 @@ for(const [name,engine]of [['WebKit',webkit],['Chromium',chromium]]){
    await page.locator('#noteSizes [data-size="'+size+'"]').click();
    const m=await measure();
    assert(Math.abs(m.visualFont-size)<.08 && m.bodyWithin,JSON.stringify(m));
-   assert.equal(await page.locator('#readBody').evaluate(e=>getComputedStyle(e).fontSize),size+'px');
    assert.equal(await page.evaluate(()=>localStorage.getItem('lexiTravelNoteTextSize')),String(size));
    assert.equal(await page.locator('#bodyInput').inputValue(),beforeSizing);
+   // Measure rendered text after switching modes. Hidden subtrees can retain old computed styles.
+   await page.locator('#saveBtn').click();
+   await page.locator('#readBody').waitFor({state:'visible'});
+   assert.equal(await page.locator('#readBody').evaluate(e=>getComputedStyle(e).fontSize),size+'px');
+   await page.locator('#editBtn').click();
+   await page.locator('#bodyInput').waitFor({state:'visible'});
  }
  let editor=await measure();assert.equal(editor.bodyFont,'16px');assert(Math.abs(editor.visualFont-15)<.05);assert(editor.bodyWithin,JSON.stringify(editor));assert.equal(editor.titleFont,'18px');assert.equal(editor.outerOverflow,'hidden');assert(editor.outerRange<=2,name+' editor has an extra outer scroll range '+JSON.stringify(editor));assert(editor.innerRange>500);assert(editor.bodyHeight>300);assert(editor.bottomGap<=32,name+' excessive static footer '+JSON.stringify(editor));assert(editor.bodyBottom<=editor.navTop+1);
  await page.locator('#bodyInput').tap();assert(await page.locator('#saveBtn').isVisible());assert.equal(await page.evaluate(()=>window.visualViewport?.scale||1),1);await page.locator('#bodyInput').evaluate(e=>{e.scrollTop=0});await page.waitForTimeout(30);await page.locator('#bodyInput').evaluate(e=>{e.scrollTop=e.scrollHeight});await page.waitForTimeout(50);

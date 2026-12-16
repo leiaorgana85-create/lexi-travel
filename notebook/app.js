@@ -279,7 +279,7 @@
 
   function stripPrefix(line){return line.replace(/^(\s*)(?:•\s+|[-*]\s+|\[(?: |x|X)\]\s+|\d+\.\s+)/,'$1')}
   function replaceLines(fn){const v=bodyInput.value,s=bodyInput.selectionStart,e=bodyInput.selectionEnd,ls=v.lastIndexOf('\n',Math.max(0,s-1))+1,nb=v.indexOf('\n',e),le=nb===-1?v.length:nb,r=v.slice(ls,le).split('\n').map(fn).join('\n');bodyInput.setRangeText(r,ls,le,'end');bodyInput.focus();markDirty()}
-  function applyTool(t){if(t==='bullet')return replaceLines(l=>`• ${stripPrefix(l)}`);if(t==='number')return replaceLines((l,i)=>`${i+1}. ${stripPrefix(l)}`);if(t==='check')return replaceLines(l=>`[ ] ${stripPrefix(l)}`);if(t==='indent')return replaceLines(l=>`  ${l}`);if(t==='outdent')return replaceLines(l=>l.startsWith('  ')?l.slice(2):l.startsWith(' ')?l.slice(1):l);if(t==='date'){const d=new Date(),iso=`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`,s=bodyInput.selectionStart;bodyInput.setRangeText(`${s>0&&bodyInput.value[s-1]!=='\n'?'\n':''}${iso} — `,s,bodyInput.selectionEnd,'end');bodyInput.focus();markDirty();return}if(t==='undo'||t==='redo'){bodyInput.focus();try{document.execCommand(t)}catch(_){}markDirty()}}
+  function applyTool(t){if(t==='bullet')return replaceLines(l=>`• ${stripPrefix(l)}`);if(t==='number')return replaceLines((l,i)=>`${i+1}. ${stripPrefix(l)}`);if(t==='check')return replaceLines(l=>`[ ] ${stripPrefix(l)}`);if(t==='indent')return replaceLines(l=>`  ${l}`);if(t==='outdent')return replaceLines(l=>l.startsWith('  ')?l.slice(2):l.startsWith(' ')?l.slice(1):l);if(t==='undo'||t==='redo'){bodyInput.focus();try{document.execCommand(t)}catch(_){}markDirty()}}
   function listContinue(e){if((e.type==='beforeinput'?e.inputType!=='insertLineBreak'&&e.inputType!=='insertParagraph':e.key!=='Enter')||e.isComposing||e.shiftKey||e.metaKey||e.ctrlKey||e.altKey||bodyInput.selectionStart!==bodyInput.selectionEnd)return;const text=bodyInput.value,caret=bodyInput.selectionStart,ls=text.lastIndexOf('\n',Math.max(0,caret-1))+1,line=text.slice(ls,caret),m=line.match(/^(\s*)([•*-]\s+|\[(?: |x|X)\]\s+|(\d+)\.\s+)(.*)$/);if(!m)return;e.preventDefault();const ind=m[1]||'',p=m[2]||'',c=m[4]||'';if(!c.trim())bodyInput.setRangeText(ind,ls,caret,'end');else{let np=p;if(/^\[(?: |x|X)\]\s+/.test(p))np='[ ] ';if(m[3])np=`${Number(m[3])+1}. `;bodyInput.setRangeText(`\n${ind}${np}`,caret,caret,'end')}markDirty()}
 
   let loadFlight=null;
@@ -322,6 +322,38 @@
   bodyInput.addEventListener('input',markDirty);
   bodyInput.addEventListener('keydown',listContinue);
   bodyInput.addEventListener('beforeinput',listContinue);
+  const sizeToggle=$('noteSizeToggle'), sizes=$('noteSizes');
+  if(sizeToggle && sizes){
+    const key='lexiTravelNoteTextSize';
+    function applySize(value){
+      const size=['14','15','16','18'].includes(value)?value:'15';
+      noteView.dataset.textSize=size;
+      sizes.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.size===size)));
+    }
+    function showSizes(open){
+      sizes.hidden=!open;
+      sizeToggle.setAttribute('aria-expanded',String(open));
+    }
+    let saved;
+    try{saved=localStorage.getItem(key)}catch(_){}
+    applySize(saved);
+    sizeToggle.addEventListener('click',()=>showSizes(sizes.hidden));
+    sizes.addEventListener('pointerdown',e=>e.preventDefault());
+    sizes.addEventListener('click',e=>{
+      const b=e.target.closest('button[data-size]');
+      if(!b)return;
+      applySize(b.dataset.size);
+      try{localStorage.setItem(key,b.dataset.size)}catch(_){}
+      if(sizes.contains(document.activeElement))sizeToggle.focus();
+      showSizes(false);
+    });
+    document.addEventListener('pointerdown',e=>{
+      if(!sizes.hidden && !sizes.contains(e.target) && !sizeToggle.contains(e.target))showSizes(false);
+    });
+    noteView.addEventListener('keydown',e=>{
+      if(e.key==='Escape' && !sizes.hidden){showSizes(false);sizeToggle.focus()}
+    });
+  }
   formatBar.addEventListener('pointerdown',e=>e.preventDefault());
   formatBar.addEventListener('click',e=>{const b=e.target.closest('button[data-tool]');if(b)applyTool(b.dataset.tool)});
   connectBtn.addEventListener('click',()=>{if(!localStorage.getItem(KEY_STORAGE))document.getElementById('settingsBtn').click();else load(true)});

@@ -26,7 +26,15 @@ try{for(const [engineName,engine] of [['chromium',chromium],['webkit',webkit]]){
  for(const id of ['calendarView','countryView','visitView','notesView']){
    await tab(id);await waitContent(id);await page.evaluate(()=>{window.scrollTo(0,0);document.querySelector('.content').scrollTop=0;document.querySelector('#notesView').scrollTop=0});await shot(id);
    if(id==='visitView'){await compare('visit-list','#visitListBody');await reveal('.visit-place-name');await page.locator('.visit-row-shell.revealed .visit-row-delete').waitFor();await compare('visit-swipe','#visitListBody')}
-   if(id==='notesView'){await compare('notes-list','#notesList');await reveal('#notesList .note-main');await page.locator('.note-row-shell.revealed .note-row-delete').waitFor();await compare('notes-swipe','#notesList')}
+   if(id==='notesView'){
+     // Compare both shells with the approved list geometry, retaining the original swipe behavior.
+     if(version==='before')await page.addStyleTag({content:`
+       #notesView #notesList{gap:8px;border:0;background:transparent}
+       #notesView .note-card-inner{padding-block:0}
+       #notesView .note-open-btn{padding:8px 0;min-height:48px}
+       #notesView .note-title{font-size:15px}
+     `});
+     await compare('notes-list','#notesList');await reveal('#notesList .note-main');await page.locator('.note-row-shell.revealed .note-row-delete').waitFor();await compare('notes-swipe','#notesList')}
  }
  if(version==='before'){assert.deepEqual(errors,[]);await context.close();continue}
  // Fresh long-record fixture exercises the actual data renderers, not placeholder overflow.
@@ -59,7 +67,7 @@ try{for(const [engineName,engine] of [['chromium',chromium],['webkit',webkit]]){
    if(id==='calendarView'){await page.locator('#calendarAddEventBtn').click();await page.locator('.calendar-event-editor').waitFor();await focus('.calendar-event-editor [name=title]');await page.getByRole('button',{name:'Cancel',exact:true}).click();await page.locator('#paneDayDetails .pane-event').first().waitFor();anchored(a,await measure(),'Calendar editor return')}
    if(id==='countryView'){await page.locator('#planAddBtn').click();await focus('#planAddInput');await page.locator('#planAddCancelBtn').click();assert.equal(await page.locator('#countryList .country-year-heading').count(),2);anchored(a,await measure(),'Plan editor return')}
    if(id==='notesView'){await scroller.evaluate(e=>e.scrollTop=0);await page.locator('#notesList .note-main').first().click();await page.locator('#editBtn').click();await focus('#bodyInput');assert.equal(await page.locator('#notesView').evaluate(e=>getComputedStyle(e).overflowY),'hidden');await page.locator('#backBtn').click();await page.locator('#listView').waitFor();anchored(a,await measure(),'Notes editor return')}
-   await page.locator('#settingsBtn').click();await page.locator('#settingsDialog').waitFor();await focus('#apiKey');assert.equal(await page.locator('#appVersion').textContent(),'v1.24');await page.locator('#settingsDialog .close-btn').click();anchored(a,await measure(),id+' settings return');
+   await page.locator('#settingsBtn').click();await page.locator('#settingsDialog').waitFor();await focus('#apiKey');assert.equal(await page.locator('#appVersion').textContent(),'v1.25');await page.locator('#settingsDialog .close-btn').click();anchored(a,await measure(),id+' settings return');
    reports.push({engine:engineName,tab:id,range,documentScroll:0,header:a.header,nav:a.nav,passed:true,overscrollSupported:a.overscrollSupported,nativeTouch:engineName==='chromium'});console.log('PASS '+engineName+' '+id+' anchored shell, long scroll, boundary, editor focus and Settings');
  }
  assert.deepEqual(errors,[]);await context.close();

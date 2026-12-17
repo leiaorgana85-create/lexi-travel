@@ -68,7 +68,27 @@ function testVisit(source=publicSource()){
  assert.equal(JSON.stringify(rows),before);
  console.log('PASS city reference authorization, stable IDs, schema drift, retired stale-client routes and no write or tab recreation');
 }
+function testAirportReference(source=publicSource()){
+ const {ctx}=fixture(source);
+ const headers=['Event ID','Leg #','Flight #','From','Depart Date','Depart Time','To','Arrive Date','Arrive Time','Display Route','Leg Details','Trip Details','Link','Status','From TZ','To TZ','Segment Time','Layover After'];
+ const refHeaders=['IATA','IANA Time Zone','Airport / City'];
+ const leg=['evt_fixture',1,'XX1','AAA','2027-01-02','09:00','BBB','2027-01-02','10:00'];
+ const grid=[[...headers,'',...refHeaders],[...leg,...Array(18-leg.length).fill(''),'','AAA','Etc/UTC','City A'],[...Array(19).fill(''),'BBB','Asia/Bangkok','City B']];
+ const seen=[];
+ function sheet(name,rows){return {getName:()=>name,getLastColumn:()=>rows[0].length,getLastRow:()=>rows.length,getRange:(r,c,n=1,w=1)=>({getDisplayValues:()=>{seen.push({name,r,c,n,w});return Array.from({length:n},(_,i)=>Array.from({length:w},(_,j)=>String(rows[r+i-1]?.[c+j-1]??'')))}})};}
+ const legs=sheet('FLIGHT_LEGS',grid),legacy=sheet('AIRPORT_TZ',[refHeaders,['AAA','Etc/UTC','City A'],['BBB','Asia/Bangkok','City B']]);let hasLegacy=true;
+ ctx.SpreadsheetApp.getActiveSpreadsheet=()=>({getSheetByName:n=>n==='FLIGHT_LEGS'?legs:n==='AIRPORT_TZ'&&hasLegacy?legacy:null});
+ assert.equal(ctx.flightAirportTimezones_().AAA,'Etc/UTC');assert(seen.every(r=>r.name==='AIRPORT_TZ'));
+ hasLegacy=false;seen.length=0;assert.equal(ctx.flightAirportTimezones_().BBB,'Asia/Bangkok');assert(seen.every(r=>r.c===20));
+ seen.length=0;assert.equal(ctx.flightAllLegRows_().length,1);assert(seen.every(r=>r.c===1&&r.w===18));assert(!ctx.flightHeaders_(legs).IATA);
+ const event=(c,end=c)=>({range:{getSheet:()=>legs,getColumn:()=>c,getLastColumn:()=>end,getRow:()=>2,getNumRows:()=>1}});
+ assert.equal(ctx.flightEditScope_(event(20)).legs,false);assert.equal(ctx.flightEditScope_(event(20)).airports,true);assert.equal(ctx.flightEditScope_(event(19)).airports,false);assert.equal(ctx.flightEditScope_(event(19)).legs,false);assert.equal(ctx.flightEditScope_(event(4,20)).legs,true);assert.equal(ctx.flightEditScope_(event(4,20)).airports,true);
+ let rebuilt=0;ctx.rebuildAllFlightCalculations_=()=>{rebuilt++;};ctx.flightReadRowObject_=()=>{throw Error('Airport edit reached flight-leg writer');};ctx.flightHardeningOnEdit_(event(20));ctx.flightLegsOnEdit_(event(20));assert.equal(rebuilt,1);ctx.flightLegsOnEdit_(event(19));assert.equal(rebuilt,1);
+ grid.push([...Array(19).fill(''),'AAA','Asia/Bangkok','Duplicate']);assert.throws(()=>ctx.flightAirportTimezones_(),/duplicate airport/);grid.pop();grid[0][19]='Wrong';assert.throws(()=>ctx.flightAirportTimezones_(),/schema mismatch/);
+ console.log('PASS legacy and consolidated airport reads, 18-column flight isolation, reference edits, separator, duplicate/schema failures');
+}
 function testPlanEventFlight(source=publicSource()){
+ testAirportReference(source);
  const {ctx,tables,formats,sheets,formulaWrites,formatReads,triggers,setZone}=fixture(source);for(const v of ['=1+1','+1','- item','@home',"'literal"]){
   assert.equal(ctx.planUpsert_({id:v,month:'2027-01',text:v,dueDate:'2027-01-02'}).ok,true);const p=ctx.planList_({month:'2027-01'}).items.find(i=>i.ID===v);assert.equal(p.Text,v);assert.equal(p['Due Date'],'2027-01-02');const pr=tables.PLAN_ITEMS.findIndex(r=>r[0]===v);assert.equal(tables.PLAN_ITEMS[pr][3],46389);assert.equal(formats['PLAN_ITEMS:'+(pr+1)+':4'],'yyyy-mm-dd');assert.equal(ctx.planDelete_({id:v}).ok,true);assert.equal(tables.PLAN_ITEMS[pr][2],v);
   assert.equal(ctx.eventUpsert_({id:v,date:'2027-01-02',title:v,time:v,category:v,details:v,link:v,status:v}).ok,true);const er=tables.EVENTS.findIndex(r=>r[0]===v);assert.equal(tables.EVENTS[er][1],46389);assert.equal(formats['EVENTS:'+(er+1)+':2'],'yyyy-mm-dd');assert.deepEqual(Array.from(tables.EVENTS[er].slice(2,8)),Array(6).fill(v));

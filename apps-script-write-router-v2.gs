@@ -548,7 +548,8 @@ function onEdit(e) {
       // Flight edits can create or move generated EVENTS rows, so sort only after
       // FlightHardening + FlightLegs have finished rebuilding the projection.
       if (sheetName === 'FLIGHT_LEGS' || sheetName === 'AIRPORT_TZ') {
-        sortEventsByDate_();
+        const scope=flightEditScope_(e);
+        if(scope.legs||scope.airports)sortEventsByDate_();
         return;
       }
 

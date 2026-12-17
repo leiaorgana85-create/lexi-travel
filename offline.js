@@ -4,7 +4,7 @@
   const READS='lexiTravelOfflineReadsV1', QUEUE='lexiTravelOfflineChecksV1';
   const nativeFetch=window.fetch.bind(window);
   try{localStorage.removeItem('lexiLifecycleV1:Lexi Travel')}catch(_){}
-  const readActions=new Set(['data','planlist','eventcapabilities','plancapabilities']);
+  const readActions=new Set(['data','planlist','eventcapabilities','plancapabilities','citylist']);
   const checkActions=new Set(['shoppingsetbought','visitsetvisited']);
   let flight=null, badge=null, revision=0;
   const readFlights=new Map();
@@ -12,7 +12,7 @@
   async function boundedFetch(input,init={},action=''){
     const controller=typeof AbortController==='function'?new AbortController():null;
     // Changing read credentials to form fields must not extend read deadlines.
-    const shortRead=/^(data|ping|noteslist|notesget|notessearch|notesping)$/.test(action);
+    const shortRead=/^(data|ping|noteslist|notesget|notessearch|notesping|citylist)$/.test(action);
     const timeout=init.method==='POST'&&!shortRead?25000:15000;
     let timer;
     const abort=()=>controller?.abort();
@@ -43,6 +43,12 @@
       if(readsRaw!==null){const reads=JSON.parse(readsRaw);let changed=false;for(const id of Object.keys(reads))if(/:(shoppinglist|visitlist|shoppingcapabilities|visitcapabilities|notecapabilities)$/.test(id)){delete reads[id];changed=true}if(changed)write(READS,reads)}
       localStorage.removeItem(QUEUE);
       }
+      // Retired places have no live writer. Only discard an acknowledged cache.
+      const visitRaw=localStorage.getItem('lexiTravelVisitRecordsV2');
+      if(visitRaw!==null){
+        const visit=JSON.parse(visitRaw);
+        if(visit&&typeof visit==='object'&&visit.pending&&typeof visit.pending==='object'&&!Array.isArray(visit.pending)&&!Object.keys(visit.pending).length)localStorage.removeItem('lexiTravelVisitRecordsV2');
+      }
       const draftsRaw=localStorage.getItem('lexiTravelNoteDraftsV1');
       const drafts=draftsRaw===null?{}:JSON.parse(draftsRaw);
       // Synced drafts can be removed; unresolved drafts remain for explicit recovery.
@@ -59,6 +65,7 @@
   function json(data){return new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}})}
   function fingerprint(key){let hash=2166136261;for(const ch of key){hash^=ch.charCodeAt(0);hash=Math.imul(hash,16777619)}return (hash>>>0).toString(16)}
   function cacheKey(p){return fingerprint(p.get('key')||'')+':'+JSON.stringify([...p].filter(([k])=>!['key','_','includeNotes','action'].includes(k)).sort())+':'+String(p.get('action')||'data').toLowerCase()}
+  window.lexiTravelReadCachedCityList=key=>key?read(READS)[cacheKey(new URLSearchParams({key,action:'citylist'}))]?.data||null:null;
   function queuedId(p){return String(p.get('action')).toLowerCase()+':'+String(p.get('product')||p.get('place')||'')}
   function cached(p){const record=read(READS)[cacheKey(p)];if(!record)throw new Error('This section has not been saved online yet');return json({...record.data,__lexiOffline:true})}
   function storeResult(p,data){
@@ -177,7 +184,7 @@
         const active = document.activeElement;
         const editing = Boolean(
           active?.matches?.('input, textarea, select, [contenteditable="true"]') ||
-          document.querySelector('.calendar-event-editor, #planAddRow:not([hidden]), #visitEditor:not([hidden]), [contenteditable="true"]') ||
+          document.querySelector('.calendar-event-editor, #planAddRow:not([hidden]), [contenteditable="true"]') ||
           (document.getElementById("notesView")?.classList.contains("active") && document.getElementById("editMode")?.hidden === false)
         );
         if (!editing) {

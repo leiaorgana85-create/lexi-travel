@@ -3,14 +3,14 @@
   const tab=document.querySelector('.tab[data-view="visitView"]'),view=document.getElementById('visitView'),body=document.getElementById('visitListBody'),status=document.getElementById('visitStatus');
   if(!tab||!view||!body||!status)return;
   const key=()=>localStorage.getItem(KEY_STORAGE)||'';
-  let owner='',items=null,savedAt=0,flight=null;
+  let owner='',items=null,savedAt=0,flight=null,rendered='';
   const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n};
-  function message(text){body.replaceChildren(el('p','city-message',text));}
+  function message(text){rendered='';body.replaceChildren(el('p','city-message',text));}
   function valid(data){return data?.ok===true&&data.version===1&&Array.isArray(data.items)&&data.items.every(i=>i&&typeof i.id==='string'&&i.id&&['city','country','continent','status','returnStatus','category','notes'].every(k=>typeof i[k]==='string'))&&new Set(data.items.map(i=>i.id)).size===data.items.length;}
   function notice(text){status.textContent=text;status.hidden=!text;status.setAttribute('aria-hidden',String(!text));}
   function ensureAccount(){
     const k=key();if(k===owner)return;
-    owner=k;items=null;savedAt=0;flight=null;body.replaceChildren();notice('');
+    owner=k;items=null;savedAt=0;flight=null;rendered='';body.replaceChildren();notice('');
     const cached=window.lexiTravelReadCachedCityList?.(k);
     if(valid(cached)){items=cached.items;render();}
   }
@@ -18,6 +18,7 @@
     if(!view.classList.contains('active'))return;
     if(items===null){message(owner?'Loading city notes…':'Open Settings and connect Travel first.');return;}
     if(!items.length){message('No city notes yet.');return;}
+    const signature=JSON.stringify(items);if(signature===rendered&&body.querySelector('.city-group'))return;rendered=signature;
     const groups=new Map();
     for(const i of items){const k=JSON.stringify([i.city,i.country]);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(i);}
     const sections=[];

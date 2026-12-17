@@ -1,2 +1,2 @@
-// Run both Visit layouts, preserve old-client replay and test every text field.
+// Test city-list authorization and reject all retired place mutations.
 require('./phase29-backend.cjs').testVisit();

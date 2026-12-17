@@ -117,6 +117,18 @@ assert(second.includes('3/160')&&second.includes('Jan 1–Jan 3 · 3 days'),'Nex
 assert(second.includes('Other')&&second.includes('1 day · no limit set'),'Unconfigured country with stay appears without invented limit');
 assert(!second.includes('Excluded'),'Explicitly disabled country must be excluded despite recorded stay');
 assert(!second.includes('Far Future'),'Only current and next year are displayed');
+const dayAt=offset=>new Date(Date.UTC(year,0,1)+offset*86400000).toISOString().slice(0,10);
+fixture.countries.push({Country:'Rolling Fixture',Code:'RF',Enabled:true,'Calendar Year Limit':0,'Rolling 12 Limit':2});
+for(const offset of [0,364,365])fixture.locations.push({Country:'Rolling Fixture','Start Date':dayAt(offset),'End Date':dayAt(offset)});
+win.fixtureRenderCountries();
+const rolling=[...win.document.querySelectorAll('#countryList .country-days-card')].filter(c=>c.querySelector('.country-name')?.textContent==='Rolling Fixture');
+assert(rolling.length>0);assert(rolling.every(c=>c.querySelector('.country-rolling-limit')?.textContent==='Rolling 12m peak 2/2'),'364-day inclusion and 365-day exclusion must remain exact');
+fixture.dayOverrides.push({'Country Code':'RF',Date:dayAt(366),'Count Override':true});
+win.fixtureRenderCountries();
+const afterRolling=[...win.document.querySelectorAll('#countryList .country-days-card')].filter(c=>c.querySelector('.country-name')?.textContent==='Rolling Fixture');
+assert(afterRolling.every(c=>c.querySelector('.country-rolling-limit')?.textContent==='Rolling 12m peak 3/2'&&c.querySelector('.country-days-total')?.classList.contains('over')),'Rolling limit must detect an added exception crossing the annual boundary');
+console.log('PASS country annual and rolling-boundary semantics with overlapping stays, exclusions and overrides');
+
 
 assert(calls.some(c=>c.action==='planlist'&&c.month===null),'Unfiltered Plan request must load prior months');
 const rows=[...win.document.querySelectorAll('#planChecklist .plan-check-row')];

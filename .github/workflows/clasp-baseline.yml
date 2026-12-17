@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/clasp-baseline.yml'
       - 'scripts/read-apps-script.cjs'
+      - 'scripts/travel-backend-release.json'
   workflow_dispatch:
 permissions:
   contents: read

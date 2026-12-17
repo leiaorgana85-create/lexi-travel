@@ -63,19 +63,7 @@ function doPost(e) {
       return json_(planDelete_(e.parameter || {}));
     }
 
-    if (action === 'visitrecordlist') {
-      return json_(visitRecordList_());
-    }
-    if (action === 'visitrecordupsert') {
-      return json_(visitRecordUpsert_(e.parameter || {}));
-    }
-    if (action === 'visitrecorddelete') {
-      return json_(visitRecordDelete_(e.parameter || {}));
-    }
-
-    if (action === 'visitcapabilities') {
-      return json_({ ok: true, visitWrite: true, version: 1 });
-    }
+    if (action === 'citylist') return json_(travelCityList_());
 
     return json_({ ok: false, error: 'Unknown write action' });
   } catch (error) {
@@ -212,7 +200,7 @@ function travelVerifyFreeTextFormats_(sheet,row,columns) {
 // contiguous groups, not unused grid rows or intervening unmonitored columns.
 function travelFreeTextFormatCount_(book = SpreadsheetApp.getActiveSpreadsheet()) {
   if (!book) throw Error('Missing spreadsheet for format checks');
-  const specs=[['EVENTS',['Title','Details','Link','Status']],['PLAN_ITEMS',['Text']],['VISIT_LIST',['Place','Purpose','Source']],['NOTES',['Title','Body']]];
+  const specs=[['EVENTS',['Title','Details','Link','Status']],['PLAN_ITEMS',['Text']],['NOTES',['Title','Body']]];
   let count=0;
   for(const [name,fields] of specs) {
     const sheet=book.getSheetByName(name);
@@ -580,7 +568,7 @@ function onEdit(e) {
       }
 
       // Notebook rows use their own schema; do not run the legacy note hook.
-    },['EVENTS','PLAN_ITEMS','VISIT_LIST','NOTES','FLIGHT_LEGS','AIRPORT_TZ'].includes(e.range.getSheet().getName()));
+    },['EVENTS','PLAN_ITEMS','NOTES','FLIGHT_LEGS','AIRPORT_TZ'].includes(e.range.getSheet().getName()));
   } catch (error) {
     travelRecordError_('edit', error);
     throw error;

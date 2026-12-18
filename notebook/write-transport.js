@@ -22,12 +22,12 @@
     });
   }
 
-  async function getJson(params) {
+  async function getJson(params, allowPermanentDeletion = false) {
     const body = new URLSearchParams({ ...params, action: 'notes' + params.action });
     const response = await nativeFetch(API_URL, { method: 'POST', body, cache: 'no-store', redirect: 'follow' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
-    if (!data.ok) throw new Error(data.error || 'Verification failed');
+    if (!data.ok && !(allowPermanentDeletion && data.permanentlyDeleted === true)) throw new Error(data.error || 'Verification failed');
     return data;
   }
 
@@ -47,11 +47,14 @@
             isTrue(note.Pinned) === isTrue(params.get('pinned')) &&
             isTrue(note.Locked) === isTrue(params.get('locked'));
           if (matches) return { ok: true, id, updatedAt: note['Updated At'] || '', locked: isTrue(note.Locked) };
-        } else if (action === 'pin' || action === 'delete') {
+        } else if (action === 'delete') {
+          // Absence alone cannot prove that a never-synced ID was registered.
+          const data = await getJson({ key, action: 'get', id }, true);
+          if (data.ok === false && data.permanentlyDeleted === true) return { ok: true, id, archived: true, permanentlyDeleted: true };
+        } else if (action === 'pin') {
           const data = await getJson({ key, action: 'list' });
           const note = (data.notes || []).find(item => String(item.ID) === String(id));
-          if (action === 'delete' && !note) return { ok: true, id, archived: true };
-          if (action === 'pin' && note && isTrue(note.Pinned) === isTrue(params.get('pinned'))) {
+          if (note && isTrue(note.Pinned) === isTrue(params.get('pinned'))) {
             return { ok: true, id, pinned: isTrue(note.Pinned) };
           }
         }
@@ -128,9 +131,10 @@
     const previous = writeQueues.get(key) || Promise.resolve();
     const task = previous.catch(() => {}).then(() => performPost(input, init, params));
     writeQueues.set(key, task);
-    task.finally(() => {
+    const release = () => {
       if (writeQueues.get(key) === task) writeQueues.delete(key);
-    });
+    };
+    task.then(release, release);
     return task;
   };
 })();

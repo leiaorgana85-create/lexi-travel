@@ -133,5 +133,26 @@ function storage(seed={}){let m=new Map(Object.entries(seed));return {getItem:k=
   assert.deepStrictEqual(seen,['notesupsert','notesget','noteslist'].map(a=>[true,'POST',true,a]));
   out.push({test:'notes-post-verification-and-deletion-filter',passed:true});
  }
+ // A lost delete response must not succeed on absence without a persisted fingerprint.
+ {
+  const api=src('app.js').match(/const API_URL = '([^']+)'/)[1],id='travel-note-fixture-123';
+  for(const confirmed of [false,true]){
+   let deletes=0,reads=0;
+   const window={fetch:async(input,init)=>{
+    assert.equal(String(input),api);assert.equal(init.method,'POST');
+    const p=new URLSearchParams(init.body);assert.equal(p.get('id'),id);
+    if(p.get('action')==='notesdelete'){deletes++;throw Error('Lost delete response');}
+    assert.equal(p.get('action'),'notesget');reads++;
+    return Response.json({ok:false,error:'Note not found',permanentlyDeleted:confirmed});
+   }};
+   const context=vm.createContext({window,URL,URLSearchParams,Response,setTimeout:fn=>{fn();}});
+   vm.runInContext(src('notebook/write-transport.js'),context);
+   const request=window.lexiNotebookWriteFetch(api,{method:'POST',body:new URLSearchParams({action:'notesdelete',key:'fixture',id})});
+   if(confirmed){assert.equal((await (await request).json()).permanentlyDeleted,true);assert.equal(deletes,1);}
+   else{await assert.rejects(request,/Lost delete response/);assert.equal(deletes,2);}
+   assert(reads>0);
+  }
+  out.push({test:'notes-delete-verification-requires-persisted-fingerprint',passed:true});
+ }
  console.log(JSON.stringify({passed:out.length,cases:out},null,2));
 })().catch(e=>{console.error(e);process.exit(1)});

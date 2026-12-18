@@ -25,7 +25,7 @@ win.fetch=async(input,init={})=>{const url=new URL(String(input));if(url.origin=
  if(a==='noteslist')data={ok:true,notes:[],deletedIds:[],pinConfigured:false};else if(a==='data')data={ok:true,events:structuredClone(events),locations:[],countries:[{Country:'Example',Code:'EX','Calendar Year Limit':160,Enabled:true}],dayOverrides:[],notes:p.get('includeNotes')==='0'?[]:structuredClone(notes)};
  else if(a.endsWith('capabilities'))data={ok:true,eventWrite:true,planWrite:true,noteWrite:true,noteOrder:true};
  else if(a==='planlist')data={ok:true,items:plan.filter(x=>!p.get('month')||x.Month===p.get('month'))};
- else if(a==='visitrecordlist')data={ok:true,version:2,items:[{id:'visit-fixture-1234',place:'Place',area:'Area',visited:false,plannedDate:''}]};
+ else if(a==='citylist')data={ok:true,version:1,items:[{id:'city-a',city:'Example City',country:'Example Country',continent:'',status:'',returnStatus:'',category:'Overview',notes:'Fixture city notes'}]};
  else if(a==='eventupsert'){events=events.filter(x=>x.ID!==p.get('id'));events.push({ID:p.get('id'),Date:p.get('date'),Title:p.get('title'),Time:p.get('time'),Category:p.get('category')});}
  else if(a==='eventdelete')events=events.filter(x=>x.ID!==p.get('id'));
  else if(a==='planupsert'){plan=plan.filter(x=>x.ID!==p.get('id'));plan.push({ID:p.get('id'),Month:p.get('month'),Text:p.get('text'),'Due Date':p.get('dueDate'),Completed:p.get('completed')==='true'});}
@@ -58,7 +58,7 @@ click('#nextMonthBtn');await wait(150);
 assert(!win.document.querySelector('.day-plan-todo'),'Plan tasks must not appear on Calendar day cells');
 assert(!win.document.querySelector('.pane-plan-todo'),'Plan tasks must not appear in Calendar day details');
 assert(!win.document.querySelector('.day-cell[aria-label="'+nm+'-10"]').textContent.includes('Next month task'),'Dated Plan item must be Plan-only');
-click('.tab[data-view="visitView"]');await wait(100);assert(win.document.querySelector('#visitListBody').textContent.includes('Place'));
+click('.tab[data-view="visitView"]');await wait(100);assert(win.document.querySelector('#visitListBody').textContent.includes('Example City'));
 const globalSync=win.document.querySelector('#travelSyncStatus');assert(globalSync?.closest('.topbar'));assert.equal(win.document.querySelector('#visitStatus').hidden,true);assert.equal(win.document.querySelector('#syncStatus').hidden,true);
 win.lexiTravelSyncStatus.contact(true);assert.equal(globalSync.textContent,'Synced');
 for(const [fixtureQueue,value] of [['lexiNotesPendingUpsertsV1',{fixture:{}}],['lexiNotesPendingDeletesV1',{fixture:{}}],['lexiTravelEventDraftsV1',{fixture:{savedAt:2,_syncedAt:1}}],['lexiTravelMonthlyPlanV1',{'2026-12':[{_dirty:true}]}],['lexiTravelMonthlyPlanDeletedV1',{fixture:'2026-12'}],['lexiTravelDeleteRetryV1',{fixture:{}}]]){const priorQueue=win.localStorage.getItem(fixtureQueue);win.localStorage.setItem(fixtureQueue,JSON.stringify(value));win.lexiTravelSyncStatus.update();assert.equal(globalSync.textContent,'Sync pending',fixtureQueue);if(priorQueue===null)win.localStorage.removeItem(fixtureQueue);else win.localStorage.setItem(fixtureQueue,priorQueue)}
@@ -66,10 +66,9 @@ win.lexiTravelSyncStatus.update();assert.equal(globalSync.textContent,'Synced');
 for(const tab of ['calendarView','countryView','notesView','visitView']){click('.tab[data-view="'+tab+'"]');assert.equal(win.document.querySelector('#travelSyncStatus'),globalSync);}
 
 if (win.lexiRefreshCompactSelect && htmlRoot === root) {
- const visitButton=win.document.querySelector('#visitListBody .lexi-select-button');assert(visitButton);visitButton.click();
- [...win.document.querySelectorAll('.lexi-select-option')].find(e=>e.textContent==='Tomorrow').click();
- assert.equal(win.document.querySelector('#visitListBody select').value,'tomorrow');assert.equal(win.document.querySelector('#visitListBody input[type="checkbox"]').checked,false);
- assert(win.document.querySelector('#visitListBody .shopping-item').classList.contains('visit-planned-tomorrow'));
+ assert.equal(win.document.querySelector('#visitEditor,#visitAddBtn,#visitListBody select'),null);
+ assert.equal(win.document.querySelectorAll('#visitListBody .city-group').length,1);
+ assert.equal(win.document.querySelector('#visitListBody .city-notes').textContent,'Fixture city notes');
  click('.tab[data-view="calendarView"]');click('.day-cell[aria-label="'+nm+'-10"]');await wait(50);click('#calendarAddEventBtn');await wait(100);
  const form=win.document.querySelector('.calendar-event-editor');assert(form);const category=form.querySelector('.lexi-select-button');assert(category);category.click();
 assert(![...win.document.querySelectorAll('.lexi-select-option')].some(option=>option.textContent.trim()==='To Do'),'Calendar editor must not offer Plan to-dos');
@@ -118,6 +117,18 @@ assert(second.includes('3/160')&&second.includes('Jan 1–Jan 3 · 3 days'),'Nex
 assert(second.includes('Other')&&second.includes('1 day · no limit set'),'Unconfigured country with stay appears without invented limit');
 assert(!second.includes('Excluded'),'Explicitly disabled country must be excluded despite recorded stay');
 assert(!second.includes('Far Future'),'Only current and next year are displayed');
+const dayAt=offset=>new Date(Date.UTC(year,0,1)+offset*86400000).toISOString().slice(0,10);
+fixture.countries.push({Country:'Rolling Fixture',Code:'RF',Enabled:true,'Calendar Year Limit':0,'Rolling 12 Limit':2});
+for(const offset of [0,364,365])fixture.locations.push({Country:'Rolling Fixture','Start Date':dayAt(offset),'End Date':dayAt(offset)});
+win.fixtureRenderCountries();
+const rolling=[...win.document.querySelectorAll('#countryList .country-days-card')].filter(c=>c.querySelector('.country-name')?.textContent==='Rolling Fixture');
+assert(rolling.length>0);assert(rolling.every(c=>c.querySelector('.country-rolling-limit')?.textContent==='Rolling 12m peak 2/2'),'364-day inclusion and 365-day exclusion must remain exact');
+fixture.dayOverrides.push({'Country Code':'RF',Date:dayAt(366),'Count Override':true});
+win.fixtureRenderCountries();
+const afterRolling=[...win.document.querySelectorAll('#countryList .country-days-card')].filter(c=>c.querySelector('.country-name')?.textContent==='Rolling Fixture');
+assert(afterRolling.every(c=>c.querySelector('.country-rolling-limit')?.textContent==='Rolling 12m peak 3/2'&&c.querySelector('.country-days-total')?.classList.contains('over')),'Rolling limit must detect an added exception crossing the annual boundary');
+console.log('PASS country annual and rolling-boundary semantics with overlapping stays, exclusions and overrides');
+
 
 assert(calls.some(c=>c.action==='planlist'&&c.month===null),'Unfiltered Plan request must load prior months');
 const rows=[...win.document.querySelectorAll('#planChecklist .plan-check-row')];

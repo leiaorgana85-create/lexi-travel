@@ -15,7 +15,7 @@ try{for(const [engineName,engine] of [['chromium',chromium],['webkit',webkit]]){
    await page.addStyleTag({content:'*{transition:none!important;animation:none!important}'});
    await page.evaluate(async()=>{await document.fonts.ready;await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))});
    const filename=path.join(output,engineName+'-'+version+'-'+name+'.png');
-   const component=page.locator(name.startsWith('visit-')?'#visitListBody':'#notesList');
+   const component=page.locator(/^(visit|city)-/.test(name)?'#visitListBody':'#notesList');
    const bytes=await component.screenshot({path:filename,animations:'disabled'});
    if(!baselineOnly&&name.startsWith('notes-'))await page.screenshot({path:filename.replace('.png','-full.png'),animations:'disabled'});
    return bytes;

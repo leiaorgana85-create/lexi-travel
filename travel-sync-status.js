@@ -17,10 +17,12 @@
       return !drafts||typeof drafts!=='object'||Array.isArray(drafts)||Object.values(drafts).some(x=>!x||!x._syncedAt||x._localDeleted||Number(x.savedAt||0)>Number(x._syncedAt));
     }catch(_){return true}
   }
+  function retiredVisitPending(){
+    const visit=read('lexiTravelVisitRecordsV2');
+    return visit.account===fingerprint(key())&&Object.keys(visit.pending||{}).length>0;
+  }
   function pending(){
-    const account=fingerprint(key()),visit=read('lexiTravelVisitRecordsV2');
-    return (visit.account===account&&Object.keys(visit.pending||{}).length>0)
-      ||nonempty('lexiNotesPendingUpsertsV1')||nonempty('lexiNotesPendingDeletesV1')
+    return nonempty('lexiNotesPendingUpsertsV1')||nonempty('lexiNotesPendingDeletesV1')
       ||Object.values(read('lexiTravelEventDraftsV1')).some(d=>d&&typeof d==='object'&&(d._localDeleted||!d._syncedAt||Number(d.savedAt||0)>Number(d._syncedAt||0)))
       ||Object.values(read('lexiTravelMonthlyPlanV1')).some(rows=>Array.isArray(rows)&&rows.some(i=>i._dirty))
       ||nonempty('lexiTravelMonthlyPlanDeletedV1')||nonempty('lexiTravelDeleteRetryV1')
@@ -30,9 +32,9 @@
     const k=key();
     if(k!==connectedKey){connectedKey=k;contactState='unknown';localError=false;}
     const waiting=pending();
-    const s=!k?'Not connected':localError?'Save failed':navigator.onLine===false?'Offline':waiting?'Sync pending':offlineSetupError?'Offline setup':contactState==='ok'?'Synced':contactState==='failed'?'Sync unavailable':'Connecting…';
+    const s=!k?'Not connected':localError?'Save failed':navigator.onLine===false?'Offline':waiting?'Sync pending':retiredVisitPending()?'Recovery needed':offlineSetupError?'Offline setup':contactState==='ok'?'Synced':contactState==='failed'?'Sync unavailable':'Connecting…';
     if(label.textContent!==s)label.textContent=s;
-    label.title=s==='Synced'?'Last backend contact succeeded; no pending local writes':s==='Sync pending'?'Saved changes will retry automatically':s==='Offline'?(waiting?'Offline; changes waiting to sync':'Offline; saved data available'):s;
+    label.title=s==='Synced'?'Last backend contact succeeded; no pending local writes':s==='Sync pending'?'Saved changes will retry automatically':s==='Recovery needed'?'Retired place edits remain on this device for recovery; no live writer':s==='Offline'?(waiting?'Offline; changes waiting to sync':'Offline; saved data available'):s;
   }
   window.lexiTravelSyncStatus={update,contact(ok){update();contactState=ok?'ok':'failed';update()},localFailure(){localError=true;update()},localSaved(){localError=false;update()},setupFailed(){offlineSetupError=true;update()}};
   window.addEventListener('online',()=>{contactState='unknown';update()});

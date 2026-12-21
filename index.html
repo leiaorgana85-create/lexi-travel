@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-build="2026-12-15.notes-size" data-app-version="v1.25">
+<html lang="en" data-build="2026-12-17.city-reference" data-app-version="v1.26">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="apple-touch-icon" href="/lexi-assets/travel-logo.png?v=3">
   <title>Lexi Travel</title>
-  <script src="offline.js?v=12"></script>
+  <script src="offline.js?v=13"></script>
   <script src="theme.js?v=3"></script>
   <link rel="stylesheet" href="styles.css?v=6">
   <link rel="stylesheet" href="calendar-fixes.css?v=20">
@@ -19,7 +19,7 @@
   <link rel="stylesheet" href="calendar-ui-tweaks.css?v=7">
   <link rel="stylesheet" href="calendar-edit-top.css?v=2">
   <link rel="stylesheet" href="shopping-list.css?v=10">
-  <link rel="stylesheet" href="visit-list.css?v=9">
+  <link rel="stylesheet" href="visit-list.css?v=10">
   <link rel="stylesheet" href="plan-ui.css?v=8">
   <link rel="stylesheet" href="plan-next-move.css?v=5">
   <link rel="stylesheet" href="theme.css?v=1">
@@ -100,28 +100,8 @@
 </section>
 
       <section id="visitView" class="view visit-view" aria-label="Visit">
-        <div class="visit-head">
-          <div id="visitStatus" hidden aria-hidden="true"></div>
-          <button id="visitAddBtn" class="visit-action visit-add" type="button">+ Add place</button>
-        </div>
-        <section id="visitEditor" class="visit-editor" hidden>
-          <header class="visit-editor-header">
-            <button id="visitEditorBack" class="visit-action visit-back" type="button">‹ Visit</button>
-            <h3 id="visitEditorTitle">New place</h3>
-            <button id="visitEditorSave" class="visit-action visit-save" type="submit" form="visitForm">Save</button>
-          </header>
-          <form id="visitForm">
-            <label>Place<span class="visit-field"><input name="place" required autocomplete="off"></span></label>
-            <label>Purpose / Notes<span class="visit-field visit-field-multi"><textarea name="purpose" rows="2"></textarea></span></label>
-            <label>Source / URL<span class="visit-field"><input name="source" autocomplete="off"></span></label>
-            <label>Planned date<span class="visit-field"><input name="plannedDate" type="date"></span></label>
-            <div id="visitEditorError" class="visit-editor-error" aria-live="polite"></div>
-            <button id="visitEditorDelete" class="visit-action visit-delete" type="button" hidden>Delete place</button>
-          </form>
-        </section>
-        <div id="visitListBody">
-          <div class="shopping-message">Open Visit to load your list.</div>
-        </div>
+        <div id="visitStatus" hidden aria-hidden="true"></div>
+        <div id="visitListBody"><p class="city-message">Open Visit to load city notes.</p></div>
       </section>
 
       <section id="countryView" class="view plan-view" aria-label="Plan">
@@ -237,16 +217,16 @@
         <button id="saveKeyBtn" class="primary-btn" type="button">Save & test</button>
         <div id="connectionResult" class="connection-result" aria-live="polite"></div>
       </section>
-      <small id="appVersion" data-version="v1.25" style="display:block;font-size:10px;line-height:1.5;font-weight:400;color:var(--muted,#888);text-align:right;margin:10px 0 0">v1.25</small>
+      <small id="appVersion" data-version="v1.26" style="display:block;font-size:10px;line-height:1.5;font-weight:400;color:var(--muted,#888);text-align:right;margin:10px 0 0">v1.26</small>
     </form>
   </dialog>
 
-  <script src="travel-sync-status.js?v=3"></script>
+  <script src="travel-sync-status.js?v=4"></script>
   <script src="tab-gesture-guard.js?v=3"></script>
   <script src="travel-api-transport.js?v=8"></script>
   <script src="backend-auth-recovery.js?v=1" data-backend-url="https://script.google.com/macros/s/AKfycbxeJRgEegJlc7kmtstRJtF0X-b4-0QBk-9dqBpCooDOs4NfPomi4_Kptb0CDSIAqqDw/exec" data-insert-after="connectionResult" data-retry-button="saveKeyBtn" data-app-label="Lexi Travel"></script>
   <script src="app.js?v=10"></script>
-  <script src="notebook/write-transport.js?v=5"></script>
+  <script src="notebook/write-transport.js?v=6"></script>
   <script src="notebook/sync-guard.js?v=6"></script>
   <script src="notebook/linked-note.js?v=4"></script>
   <script src="notebook/row-swipe.js?v=1"></script>
@@ -264,7 +244,7 @@
   <script src="calendar-flight-authority.js?v=2"></script>
   <script src="calendar-ui-tweaks.js?v=8"></script>
   <script src="calendar-resume-refresh.js?v=6"></script>
-  <script src="visit-list.js?v=19"></script>
+  <script src="visit-list.js?v=20"></script>
   <script src="plan-ui.js?v=14"></script>
   <script src="plan-next-move.js?v=8"></script>
   <script src="plan-calendar-editor-bridge.js?v=4"></script>

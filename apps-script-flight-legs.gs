@@ -12,7 +12,8 @@
 //     them on Leg 1. Leg Details may be entered separately on each leg.
 //   - EVENTS Flight rows are a generated projection and are not edited directly.
 //
-// AIRPORT_TZ is a hidden IATA -> IANA timezone reference table.
+// Airport reference lives in FLIGHT_LEGS T:V after the schema migration.
+// The separate AIRPORT_TZ tab is read only during the ordered cutover.
 //
 // Integration:
 //   The consolidated onEdit(e) must call flightLegsOnEdit_(e).
@@ -24,14 +25,35 @@ function flightLegsSheet_() {
   return sheet;
 }
 
-function airportTzSheet_() {
-  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('AIRPORT_TZ');
-  if (!sheet) throw new Error('Missing sheet: AIRPORT_TZ');
-  return sheet;
+const FLIGHT_LEG_WIDTH_ = 18;
+const FLIGHT_AIRPORT_COLUMN_ = 20;
+const FLIGHT_AIRPORT_HEADERS_ = ['IATA','IANA Time Zone','Airport / City'];
+
+function flightAirportReference_() {
+  const book = SpreadsheetApp.getActiveSpreadsheet();
+  const legacy = book.getSheetByName('AIRPORT_TZ');
+  // Keep the old source authoritative until it is removed in the coordinated
+  // migration. Never silently fall back from a malformed consolidated table.
+  const sheet = legacy || flightLegsSheet_();
+  const column = legacy ? 1 : FLIGHT_AIRPORT_COLUMN_;
+  if (sheet.getLastColumn() < column + 2 ||
+      sheet.getRange(1,column,1,3).getDisplayValues()[0].join('|') !== FLIGHT_AIRPORT_HEADERS_.join('|')) {
+    throw Error('Airport reference schema mismatch');
+  }
+  return {sheet,column};
+}
+
+function flightEditScope_(e) {
+  const range=e.range, name=range.getSheet().getName();
+  if(name==='AIRPORT_TZ')return {legs:false,airports:true};
+  if(name!=='FLIGHT_LEGS')return {legs:false,airports:false};
+  const start=range.getColumn(),end=range.getLastColumn();
+  return {legs:start<=FLIGHT_LEG_WIDTH_&&end>=1,
+    airports:start<=FLIGHT_AIRPORT_COLUMN_+2&&end>=FLIGHT_AIRPORT_COLUMN_};
 }
 
 function flightHeaders_(sheet) {
-  const lastColumn = Math.max(1, sheet.getLastColumn());
+  const lastColumn = Math.min(FLIGHT_LEG_WIDTH_, Math.max(1, sheet.getLastColumn()));
   const names = sheet.getRange(1, 1, 1, lastColumn).getDisplayValues()[0];
   const map = {};
   names.forEach((name, index) => {
@@ -180,17 +202,21 @@ function flightCompactTime_(value) {
 }
 
 function flightAirportTimezones_() {
-  const sheet = airportTzSheet_();
+  const {sheet,column} = flightAirportReference_();
   const lastRow = sheet.getLastRow();
   const map = {};
 
   if (lastRow < 2) return map;
 
-  const rows = sheet.getRange(2, 1, lastRow - 1, 2).getDisplayValues();
+  const rows = sheet.getRange(2, column, lastRow - 1, 2).getDisplayValues();
   rows.forEach(row => {
     const iata = String(row[0] || '').trim().toUpperCase();
     const tz = String(row[1] || '').trim();
-    if (iata && tz) map[iata] = tz;
+    if (!iata && !tz) return;
+    if (!/^[A-Z]{3}$/.test(iata) || !tz || Object.prototype.hasOwnProperty.call(map,iata)) {
+      throw Error('Invalid or duplicate airport timezone mapping');
+    }
+    map[iata] = tz;
   });
 
   return map;
@@ -222,7 +248,7 @@ function flightRowObjectFromDisplayValues_(headers, rowNumber, values) {
 }
 
 function flightReadRowObject_(sheet, headers, rowNumber) {
-  const lastColumn = Math.max(1, sheet.getLastColumn());
+  const lastColumn = Math.min(FLIGHT_LEG_WIDTH_, Math.max(1, sheet.getLastColumn()));
   const values = sheet.getRange(rowNumber, 1, 1, lastColumn).getDisplayValues()[0];
   return flightRowObjectFromDisplayValues_(headers, rowNumber, values);
 }
@@ -239,7 +265,7 @@ function flightAllLegRows_() {
     'Segment Time', 'Layover After'
   ].forEach(name => flightRequiredColumn_(headers, name));
 
-  const lastColumn = Math.max(1, sheet.getLastColumn());
+  const lastColumn = Math.min(FLIGHT_LEG_WIDTH_, Math.max(1, sheet.getLastColumn()));
   return sheet.getRange(2, 1, lastRow - 1, lastColumn).getDisplayValues()
     .map((values, index) => flightRowObjectFromDisplayValues_(headers, index + 2, values))
     .filter(row => row.eventId);
@@ -554,11 +580,11 @@ function rebuildAllFlightCalculations() {
 function flightLegsOnEdit_(e) {
   if (!e || !e.range) return;
 
-  const sheetName = e.range.getSheet().getName();
-  if (sheetName !== 'FLIGHT_LEGS' && sheetName !== 'AIRPORT_TZ') return;
+  const scope=flightEditScope_(e);
+  if (!scope.legs && !scope.airports) return;
 
   try {
-    if (sheetName === 'AIRPORT_TZ') {
+    if (!scope.legs) {
       rebuildAllFlightCalculations_();
       return;
     }
@@ -573,7 +599,8 @@ function flightLegsOnEdit_(e) {
       if (eventId) eventIds.add(eventId);
     }
 
-    eventIds.forEach(eventId => rebuildFlightEvent_(eventId));
+    if(scope.airports) rebuildAllFlightCalculations_();
+    else eventIds.forEach(eventId => rebuildFlightEvent_(eventId));
   } catch (error) {
     SpreadsheetApp.getActiveSpreadsheet().toast(
       error && error.message ? error.message : String(error),

@@ -60,7 +60,7 @@ function flightHardeningOnEdit_(e) {
   if (!e || !e.range) return;
 
   const sheet = e.range.getSheet();
-  if (sheet.getName() !== 'FLIGHT_LEGS') return;
+  if (!flightEditScope_(e).legs) return;
 
   const headers = flightHeaders_(sheet);
   const firstRow = Math.max(2, e.range.getRow());
